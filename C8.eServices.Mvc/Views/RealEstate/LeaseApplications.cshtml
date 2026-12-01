@@ -16,6 +16,10 @@
     {
         <div class="alert alert-warning"><i class="fa fa-info-circle"></i> @TempData["ErrorMessage"]</div>
     }
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="alert alert-success"><i class="fa fa-check-circle"></i> @TempData["SuccessMessage"]</div>
+    }
 
     <div class="re-header-card">
         <div class="re-eyebrow"><i class="fa fa-key"></i> Real Estate &middot; Development Planning</div>
