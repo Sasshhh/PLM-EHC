@@ -62,6 +62,7 @@ namespace C8.eServices.Mvc.Models
 
         // ---- Tenant ----
         [MaxLength(60)]  public string ApplicantType { get; set; }
+        [MaxLength(60)]  public string ApplicationType { get; set; }        // SDS UCXX Step 5 "Application Type" (values in RE_LeaseLookups)
         [MaxLength(100)] public string ApplicantTypeOther { get; set; }
         [MaxLength(50)]  public string RegistrationNumber { get; set; }
         [MaxLength(20)]  public string VatRegistrationNumber { get; set; }
@@ -106,7 +107,10 @@ namespace C8.eServices.Mvc.Models
 
         // ---- Links / source ----
         public int? RE_ApplicationId { get; set; }                            // set when created from an approved application
-        [MaxLength(30)]  public string Source { get; set; }                   // Capture / Import / Application
+        /// <summary>UCXX pre-condition "Unit/Lease space allocated": the Business Hub / Commercial unit this lease occupies (optional).</summary>
+        public int? RE_FacilityUnitId { get; set; }
+        [ForeignKey("RE_FacilityUnitId")] public virtual RE_FacilityUnit FacilityUnit { get; set; }
+        [MaxLength(30)]  public string Source { get; set; }                   // Capture / Onboarded / Application (Import = test data only)
 
         /// <summary>Dashboard bucket: MOA, No Lease, Indefinite, Expired, Active or Inactive.</summary>
         [NotMapped]

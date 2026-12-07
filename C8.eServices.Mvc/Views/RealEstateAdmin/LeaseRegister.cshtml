@@ -4,7 +4,7 @@
     Layout = "~/Views/Shared/RCS_Layout.cshtml";
     int page = ViewBag.Page;
     int pageCount = ViewBag.PageCount;
-    string fCca = ViewBag.FilterCca, fStatus = ViewBag.FilterStatus, fClass = ViewBag.FilterClassification, fQ = ViewBag.FilterQ;
+    string fCca = ViewBag.FilterCca, fStatus = ViewBag.FilterStatus, fClass = ViewBag.FilterClassification, fQ = ViewBag.FilterQ, fSource = ViewBag.FilterSource;
 }
 @Html.Partial("_RE_LeaseStyles")
 
@@ -16,7 +16,7 @@
 
     <div class="admin-header-card">
         <h1>Lease Register</h1>
-        <p>All captured and imported leases. @ViewBag.TotalCount lease(s) match the current filter.</p>
+        <p>All leases: captured, onboarded from existing registers, and created from approved applications. @ViewBag.TotalCount lease(s) match the current filter.</p>
     </div>
 
     <div class="admin-card">
@@ -37,12 +37,19 @@
                     @foreach (string s in ViewBag.DashboardStatuses) { <option value="@s" selected="@(s == fStatus)">@s</option> }
                 </select>
             </div>
-            <div class="col-sm-3">
+            <div class="col-sm-2">
                 <label>Classification</label>
                 <select name="classification" class="form-control">
                     <option value="">All</option>
                     @foreach (string c in ViewBag.Classifications) { <option value="@c" selected="@(c == fClass)">@c</option> }
                     <option value="(Not classified)" selected="@(fClass == "(Not classified)")">(Not classified)</option>
+                </select>
+            </div>
+            <div class="col-sm-1">
+                <label>Source</label>
+                <select name="source" class="form-control">
+                    <option value="">All</option>
+                    @foreach (var src in new[] { "Capture", "Onboarded", "Application", "Import" }) { <option value="@src" selected="@(src == fSource)">@(src == "Capture" ? "Captured" : src == "Import" ? "Test data" : src)</option> }
                 </select>
             </div>
             <div class="col-sm-2" style="padding-top:24px; display:flex; gap:6px;">
@@ -57,6 +64,7 @@
             <h3 style="margin-bottom:0;">Leases</h3>
             <div style="display:flex; gap:8px;">
                 <a class="btn-re-outline" href="@Url.Action("LeaseDashboard")"><i class="fa fa-th"></i> Dashboard</a>
+                <a class="btn-re-outline" href="@Url.Action("OnboardLeases")"><i class="fa fa-upload"></i> Onboard Existing Leases</a>
                 <a class="btn-re-gold" href="@Url.Action("CaptureLease")"><i class="fa fa-plus"></i> Capture Lease</a>
             </div>
         </div>
@@ -76,6 +84,7 @@
                         <th>Classification</th>
                         <th>End Date</th>
                         <th>Status</th>
+                        <th>Source</th>
                         <th class="num">Action</th>
                     </tr>
                 </thead>
@@ -92,6 +101,7 @@
                             <td>@l.LeaseClassification @if (!string.IsNullOrEmpty(l.SourceClassification) && l.SourceClassification != l.LeaseClassification) { <br /><small style="color:#64748b;">was: @l.SourceClassification</small> }</td>
                             <td>@(l.LeaseIndefinite ? "Indefinite" : (end.HasValue ? end.Value.ToString("yyyy/MM/dd") : "-"))</td>
                             <td><span class="re-status re-status-@st.Replace(" ", "")">@st</span></td>
+                            <td><small>@(l.Source == "Capture" ? "Captured" : l.Source == "Import" ? "Test data" : l.Source)</small></td>
                             <td class="num" style="white-space:nowrap;">
                                 <a class="btn-re-outline" href="@Url.Action("LeaseDetails", new { id = l.Id })">View</a>
                                 <a class="btn-re-gold" href="@Url.Action("CaptureLease", new { id = l.Id })">Edit</a>
@@ -106,12 +116,12 @@
                 <div style="margin-top:16px; display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                     @if (page > 1)
                     {
-                        <a class="btn-re-outline" href="@Url.Action("LeaseRegister", new { cca = fCca, status = fStatus, classification = fClass, q = fQ, page = page - 1 })">&laquo; Previous</a>
+                        <a class="btn-re-outline" href="@Url.Action("LeaseRegister", new { cca = fCca, status = fStatus, classification = fClass, q = fQ, source = fSource, page = page - 1 })">&laquo; Previous</a>
                     }
                     <span style="padding:0 8px; color:#64748b;">Page @page of @pageCount</span>
                     @if (page < pageCount)
                     {
-                        <a class="btn-re-outline" href="@Url.Action("LeaseRegister", new { cca = fCca, status = fStatus, classification = fClass, q = fQ, page = page + 1 })">Next &raquo;</a>
+                        <a class="btn-re-outline" href="@Url.Action("LeaseRegister", new { cca = fCca, status = fStatus, classification = fClass, q = fQ, source = fSource, page = page + 1 })">Next &raquo;</a>
                     }
                 </div>
             }

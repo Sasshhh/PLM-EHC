@@ -81,6 +81,8 @@ namespace C8.eServices.Mvc.Models.Audits
         [MaxLength(150)] public string LeaseContactEmail1 { get; set; }
         [MaxLength(150)] public string LeaseContactEmail2 { get; set; }
         public int? RE_ApplicationId { get; set; }
+        public int? RE_FacilityUnitId { get; set; }
+        [MaxLength(60)] public string ApplicationType { get; set; }
         [MaxLength(30)] public string Source { get; set; }
     }
 }

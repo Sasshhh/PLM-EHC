@@ -1579,6 +1579,7 @@
     <Content Include="Views\RealEstate\_OnBehalfBanner.cshtml" />
     <Content Include="Views\RealEstate\_SignedPaperFormUpload.cshtml" />
     <Content Include="Views\RealEstateAdmin\WaitingList.cshtml" />
+    <Content Include="Views\RealEstateAdmin\OnboardLeases.cshtml" />
     <Content Include="Content\RealEstate\re-forms.css" />
     <Content Include="Scripts\RealEstate\re-forms.js" />
     <Content Include="Views\RealEstate\Inbox.cshtml" />
@@ -2027,6 +2028,9 @@
     </Compile>
     <Compile Include="Controllers\RealEstateAdminController.cs" />
     <Compile Include="Controllers\RealEstateAdminController.WaitingList.cs">
+      <DependentUpon>RealEstateAdminController.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controllers\RealEstateAdminController.LeaseOnboarding.cs">
       <DependentUpon>RealEstateAdminController.cs</DependentUpon>
     </Compile>
     <Compile Include="Controllers\RealEstateAdminController.Leases.cs">

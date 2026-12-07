@@ -49,6 +49,55 @@ namespace C8.eServices.Mvc.Controllers
             ViewBag.Ccas = cccs.Select(c => c.CCCName).ToArray();
             ViewBag.CCCList = new SelectList(cccs, "Id", "CCCName");
             ViewBag.DashboardStatuses = RE_LeaseLookups.DashboardStatuses;
+            ViewBag.ApplicationTypes = RE_LeaseLookups.ApplicationTypes;
+            ViewBag.LeaseDocumentTypes = LeaseDocumentTypes;
+        }
+
+        /// <summary>
+        /// UCXX pre-condition "Unit/Lease space allocated": units the lease can be linked to. A unit that another lease or an
+        /// allocation already occupies is shown as occupied and cannot be picked (unless it is this lease's own unit).
+        /// </summary>
+        private void PopulateLeaseUnits(int leaseId, int? currentUnitId)
+        {
+            var units = db.RE_FacilityUnits.Include(u => u.Facility).Include(u => u.Facility.CCC)
+                .Where(u => !u.IsDeleted && !u.Facility.IsDeleted)
+                .OrderBy(u => u.Facility.Name).ThenBy(u => u.UnitType)
+                .ToList();
+            var items = units.Select(u =>
+            {
+                bool occupied = !u.IsActive && u.Id != currentUnitId;
+                return new SelectListItem
+                {
+                    Value = u.Id.ToString(),
+                    Text = string.Format("{0} ({1}): {2}, {3:0.##} m²{4}", u.Facility.Name, u.Facility.CCC != null ? u.Facility.CCC.CCCName : "",
+                        u.UnitType, u.UnitSize, occupied ? " (occupied)" : ""),
+                    Selected = u.Id == currentUnitId,
+                    Disabled = occupied
+                };
+            }).ToList();
+            ViewBag.FacilityUnits = items;
+        }
+
+        /// <summary>
+        /// Keeps the unit's occupied flag in step with the lease (same flag AllocateSpace uses: IsActive = false means occupied).
+        /// A lease that is Active occupies its unit; making the lease Inactive or moving it to another unit frees the old one,
+        /// unless another active lease still points at it.
+        /// </summary>
+        private void SyncLeaseUnit(RE_Lease lease, int? previousUnitId)
+        {
+            bool occupies = !lease.IsDeleted && !string.Equals(lease.RecordStatus, RE_LeaseLookups.StatusInactive, StringComparison.OrdinalIgnoreCase);
+            if (previousUnitId.HasValue && (previousUnitId != lease.RE_FacilityUnitId || !occupies))
+            {
+                bool stillUsed = db.RE_Leases.Any(l => l.Id != lease.Id && !l.IsDeleted && l.RE_FacilityUnitId == previousUnitId
+                    && l.RecordStatus != RE_LeaseLookups.StatusInactive);
+                var old = db.RE_FacilityUnits.Find(previousUnitId.Value);
+                if (old != null && !stillUsed) { old.IsActive = true; old.ModifiedBySystemUserId = _systemUser?.Id; old.ModifiedDateTime = DateTime.Now; }
+            }
+            if (lease.RE_FacilityUnitId.HasValue && occupies)
+            {
+                var unit = db.RE_FacilityUnits.Find(lease.RE_FacilityUnitId.Value);
+                if (unit != null && unit.IsActive) { unit.IsActive = false; unit.ModifiedBySystemUserId = _systemUser?.Id; unit.ModifiedDateTime = DateTime.Now; }
+            }
         }
 
         private IQueryable<RE_Lease> ActiveLeases()
@@ -99,7 +148,7 @@ namespace C8.eServices.Mvc.Controllers
         }
 
         // GET: RealEstateAdmin/LeaseRegister
-        public ActionResult LeaseRegister(string cca, string status, string classification, string q, int page = 1)
+        public ActionResult LeaseRegister(string cca, string status, string classification, string q, string source, int page = 1)
         {
             var denied = EnsureLeaseAdmin();
             if (denied != null) return denied;
@@ -112,6 +161,8 @@ namespace C8.eServices.Mvc.Controllers
                 query = classification == "(Not classified)"
                     ? query.Where(l => l.LeaseClassification == null || l.LeaseClassification == "")
                     : query.Where(l => l.LeaseClassification == classification);
+            if (!string.IsNullOrWhiteSpace(source))
+                query = query.Where(l => l.Source == source);
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var term = q.Trim();
@@ -134,6 +185,7 @@ namespace C8.eServices.Mvc.Controllers
             ViewBag.FilterStatus = status;
             ViewBag.FilterClassification = classification;
             ViewBag.FilterQ = q;
+            ViewBag.FilterSource = source;
             PopulateLeaseLookups();
             return View(list.Skip((page - 1) * LeasePageSize).Take(LeasePageSize).ToList());
         }
@@ -145,7 +197,7 @@ namespace C8.eServices.Mvc.Controllers
             if (denied != null) return denied;
             Initialise();
 
-            var lease = ActiveLeases().FirstOrDefault(l => l.Id == id);
+            var lease = ActiveLeases().Include(l => l.FacilityUnit).Include(l => l.FacilityUnit.Facility).FirstOrDefault(l => l.Id == id);
             if (lease == null) return HttpNotFound();
             ViewBag.History = db.RE_LeaseAudits.Where(a => a.Id == id).OrderByDescending(a => a.AuditId).Take(50).ToList();
             ViewBag.LeaseDocuments = LeaseDocuments(lease);
@@ -192,21 +244,37 @@ namespace C8.eServices.Mvc.Controllers
             var lease = ActiveLeases().FirstOrDefault(l => l.Id == id);
             if (lease == null) return HttpNotFound();
 
-            var ext = (System.IO.Path.GetExtension(leaseFile?.FileName) ?? "").ToLowerInvariant();
-            string error = null;
-            if (leaseFile == null || leaseFile.ContentLength == 0) error = "Select a file to upload.";
-            else if (leaseFile.ContentLength > 10 * 1024 * 1024) error = "The file is larger than 10 MB.";
-            else if (!new[] { ".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx" }.Contains(ext)) error = "Upload a PDF, Word or image file.";
-            else if (!LeaseDocumentTypes.Contains(documentType)) error = "Select the document type.";
-            var refTypeId = db.ReferenceTypes.Where(r => r.Key == ReferenceTypeKeys.RealEstateLease).Select(r => (int?)r.Id).FirstOrDefault();
-            if (error == null && refTypeId == null) error = "Lease documents are not set up yet. Run DatabaseScripts/RE_LeaseDocuments_Setup.sql.";
+            var error = CheckLeaseDocument(leaseFile, documentType) ?? AttachLeaseDocument(lease, documentType, description, leaseFile);
             if (error != null)
             {
                 TempData["ErrorMessage"] = error;
                 return RedirectToAction("LeaseDetails", new { id });
             }
+            db.SaveChanges();
+            TempData["SuccessMessage"] = "Document uploaded to lease " + lease.LeaseReferenceNumber + ".";
+            return RedirectToAction("LeaseDetails", new { id });
+        }
 
-            var fileId = SaveFile(leaseFile);
+        private static readonly string[] LeaseDocumentExtensions = { ".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx" };
+
+        /// <summary>Checks one supporting document (FR6.10). Returns an error message, or null when it is fine.</summary>
+        private static string CheckLeaseDocument(System.Web.HttpPostedFileBase file, string documentType)
+        {
+            var ext = (System.IO.Path.GetExtension(file?.FileName) ?? "").ToLowerInvariant();
+            if (file == null || file.ContentLength == 0) return "Select a file to upload.";
+            if (file.ContentLength > 10 * 1024 * 1024) return file.FileName + " is larger than 10 MB.";
+            if (!LeaseDocumentExtensions.Contains(ext)) return file.FileName + ": upload a PDF, Word or image file.";
+            if (!LeaseDocumentTypes.Contains(documentType)) return "Select the document type for " + file.FileName + ".";
+            return null;
+        }
+
+        /// <summary>Adds the document to the lease (caller saves). Returns an error when lease documents are not set up.</summary>
+        private string AttachLeaseDocument(RE_Lease lease, string documentType, string description, System.Web.HttpPostedFileBase file)
+        {
+            var refTypeId = db.ReferenceTypes.Where(r => r.Key == ReferenceTypeKeys.RealEstateLease).Select(r => (int?)r.Id).FirstOrDefault();
+            if (refTypeId == null) return "Lease documents are not set up yet. Run DatabaseScripts/RE_LeaseDocuments_Setup.sql.";
+
+            var fileId = SaveFile(file);
             var name = documentType + (string.IsNullOrWhiteSpace(description) ? "" : ": " + description.Trim());
             db.Documents.Add(new Document
             {
@@ -215,16 +283,14 @@ namespace C8.eServices.Mvc.Controllers
                 FileId = fileId,
                 DocumentName = name.Length > 250 ? name.Substring(0, 250) : name,
                 LocationTypeId = db.LocationTypes.FirstOrDefault(l => l.Key == LocationTypeKeys.Database)?.Id ?? 3,
-                StatusId = db.Status.First(s => s.Key == StatusKeys.DocumentUploaded).Id,
+                StatusId = db.Status.First(st => st.Key == StatusKeys.DocumentUploaded).Id,
                 DocumentCheckListId = db.DocumentCheckLists.FirstOrDefault(d => d.DocumentTypeId == 18)?.Id ?? 1,
                 IsActive = true,
                 IsDeleted = false,
                 CreatedBySystemUserId = _systemUser?.Id,
                 CreatedDateTime = DateTime.Now
             });
-            db.SaveChanges();
-            TempData["SuccessMessage"] = "Document uploaded to lease " + lease.LeaseReferenceNumber + ".";
-            return RedirectToAction("LeaseDetails", new { id });
+            return null;
         }
 
         // POST: RealEstateAdmin/RemoveLeaseDocument  (soft delete; only documents attached to the lease, not application documents)
@@ -262,15 +328,17 @@ namespace C8.eServices.Mvc.Controllers
             {
                 var lease = ActiveLeases().FirstOrDefault(l => l.Id == id.Value);
                 if (lease == null) return HttpNotFound();
+                PopulateLeaseUnits(lease.Id, lease.RE_FacilityUnitId);
                 return View(lease);
             }
+            PopulateLeaseUnits(0, null);
             return View(new RE_Lease { RecordStatus = RE_LeaseLookups.StatusActive, AgreementInPlace = true, ContactType = "Tenant" });
         }
 
         // POST: RealEstateAdmin/CaptureLease  (UCXX Steps 7-10: Submit, confirm, success, form ready for the next lease)
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public ActionResult CaptureLease(RE_Lease model, string submitAction)
+        public ActionResult CaptureLease(RE_Lease model, string submitAction, System.Web.HttpPostedFileBase[] leaseFiles, string[] leaseFileTypes, string[] leaseFileDescriptions)
         {
             var denied = EnsureLeaseAdmin();
             if (denied != null) return denied;
@@ -284,9 +352,24 @@ namespace C8.eServices.Mvc.Controllers
             }
             ValidateLease(model);
 
+            // FR6.10: supporting documents can be attached while capturing. Rows left empty are ignored.
+            var docs = new List<Tuple<System.Web.HttpPostedFileBase, string, string>>();
+            for (int i = 0; leaseFiles != null && i < leaseFiles.Length; i++)
+            {
+                var f = leaseFiles[i];
+                if (f == null || f.ContentLength == 0) continue;
+                var type = leaseFileTypes != null && i < leaseFileTypes.Length ? leaseFileTypes[i] : null;
+                var desc = leaseFileDescriptions != null && i < leaseFileDescriptions.Length ? leaseFileDescriptions[i] : null;
+                var docError = CheckLeaseDocument(f, type);
+                if (docError != null) ModelState.AddModelError("", docError);
+                docs.Add(Tuple.Create(f, type, desc));
+            }
+
             if (!ModelState.IsValid)
             {
+                if (docs.Any()) ModelState.AddModelError("", "Files are not kept when the form has errors. Select the supporting documents again.");
                 PopulateLeaseLookups();
+                PopulateLeaseUnits(model.Id, model.RE_FacilityUnitId);
                 return View(model);
             }
 
@@ -296,9 +379,11 @@ namespace C8.eServices.Mvc.Controllers
 
             string savedRef;
             bool isNew = model.Id == 0;
+            int? previousUnitId = null;
+            RE_Lease saved;
             if (isNew)
             {
-                model.Source = "Capture";
+                model.Source = RE_LeaseLookups.SourceCapture;
                 model.DepartmentId = realEstateDeptId;
                 model.CreatedBySystemUserId = _systemUser?.Id;
                 model.CreatedDateTime = DateTime.Now;
@@ -306,11 +391,13 @@ namespace C8.eServices.Mvc.Controllers
                 model.ModifiedDateTime = DateTime.Now;
                 db.RE_Leases.Add(model);
                 savedRef = model.LeaseReferenceNumber;
+                saved = model;
             }
             else
             {
                 var existing = ActiveLeases().FirstOrDefault(l => l.Id == model.Id);
                 if (existing == null) return HttpNotFound();
+                previousUnitId = existing.RE_FacilityUnitId;
                 // Keep system fields; copy everything the form posts.
                 var keep = new { existing.Source, existing.DepartmentId, existing.CreatedBySystemUserId, existing.CreatedDateTime, existing.RE_ApplicationId, existing.IsActive, existing.IsLocked };
                 db.Entry(existing).CurrentValues.SetValues(model);
@@ -325,11 +412,21 @@ namespace C8.eServices.Mvc.Controllers
                 existing.ModifiedBySystemUserId = _systemUser?.Id;
                 existing.ModifiedDateTime = DateTime.Now;
                 savedRef = existing.LeaseReferenceNumber;
+                saved = existing;
             }
 
+            db.SaveChanges();   // the lease needs its Id before documents can point at it
+
+            foreach (var d in docs)
+            {
+                var attachError = AttachLeaseDocument(saved, d.Item2, d.Item3, d.Item1);
+                if (attachError != null) { TempData["ErrorMessage"] = attachError; break; }
+            }
+            SyncLeaseUnit(saved, previousUnitId);
             db.SaveChanges();
 
-            TempData["SuccessMessage"] = string.Format("Lease record {0} has been confirmed and saved.", savedRef);
+            TempData["SuccessMessage"] = string.Format("Lease record {0} has been confirmed and saved{1}.", savedRef,
+                docs.Any() ? string.Format(" with {0} supporting document{1}", docs.Count, docs.Count == 1 ? "" : "s") : "");
             // UCXX Step 10: success, then the capture screen is ready for another lease. Edits go back to the details page.
             if (!isNew && submitAction != "new")
                 return RedirectToAction("LeaseDetails", new { id = model.Id });
@@ -360,7 +457,7 @@ namespace C8.eServices.Mvc.Controllers
                 lease = new RE_Lease
                 {
                     RE_ApplicationId = app.Id,
-                    Source = "Application",
+                    Source = RE_LeaseLookups.SourceApplication,
                     DepartmentId = app.DepartmentId,
                     RecordStatus = RE_LeaseLookups.StatusActive,
                     AgreementInPlace = true,
@@ -372,6 +469,9 @@ namespace C8.eServices.Mvc.Controllers
                 db.RE_Leases.Add(lease);
             }
 
+            var previousUnitId = lease.RE_FacilityUnitId;
+            if (app.SelectedFacilityUnitId.HasValue) lease.RE_FacilityUnitId = app.SelectedFacilityUnitId;
+            if (string.IsNullOrEmpty(lease.ApplicationType)) lease.ApplicationType = "New Lease";
             lease.ContractReferenceNumber = app.UniqueTenancyLeaseNumber;
             lease.LeaseClassification = classification;
             lease.LeaseTerm = "Lease Agreement";
@@ -412,6 +512,8 @@ namespace C8.eServices.Mvc.Controllers
             lease.ModifiedDateTime = DateTime.Now;
             TruncateToMaxLength(lease);   // application fields are longer than some register columns
             db.SaveChanges();
+            if (!isNew) SyncLeaseUnit(lease, previousUnitId);   // a new lease's unit was already marked occupied by AllocateSpace
+            db.SaveChanges();
         }
 
         private static void TruncateToMaxLength(object entity)
@@ -427,29 +529,59 @@ namespace C8.eServices.Mvc.Controllers
 
         private void ValidateLease(RE_Lease model)
         {
+            foreach (var e in LeaseRuleErrors(model, true))
+                ModelState.AddModelError(e.Key, e.Value);
+        }
+
+        /// <summary>
+        /// UCXX field rules, shared by Capture Lease and the spreadsheet onboarding so both accept the same records.
+        /// Key = field name, Value = message.
+        /// </summary>
+        private List<KeyValuePair<string, string>> LeaseRuleErrors(RE_Lease model, bool checkDatabase)
+        {
+            var errors = new List<KeyValuePair<string, string>>();
+            Action<string, string> add = (k, m) => errors.Add(new KeyValuePair<string, string>(k, m));
+
             if (string.IsNullOrWhiteSpace(model.LeaseReferenceNumber))
-                ModelState.AddModelError("LeaseReferenceNumber", "Lease Reference Number is required.");
-            else if (ActiveLeases().Any(l => l.LeaseReferenceNumber == model.LeaseReferenceNumber && l.Id != model.Id))
-                ModelState.AddModelError("LeaseReferenceNumber", "Lease Reference Number " + model.LeaseReferenceNumber + " already exists. It must be unique.");
+                add("LeaseReferenceNumber", "Lease Reference Number is required.");
+            else if (checkDatabase && ActiveLeases().Any(l => l.LeaseReferenceNumber == model.LeaseReferenceNumber && l.Id != model.Id))
+                add("LeaseReferenceNumber", "Lease Reference Number " + model.LeaseReferenceNumber + " already exists. It must be unique.");
 
             if (string.IsNullOrWhiteSpace(model.TenantName))
-                ModelState.AddModelError("TenantName", "Tenant Name is required.");
+                add("TenantName", "Tenant Name is required.");
             if (string.IsNullOrWhiteSpace(model.LeaseClassification))
-                ModelState.AddModelError("LeaseClassification", "Select a Lease Classification.");
+                add("LeaseClassification", "Select a Lease Classification.");
+            else if (!RE_LeaseLookups.Classifications.Contains(model.LeaseClassification))
+                add("LeaseClassification", "Lease Classification must be one of: " + string.Join(", ", RE_LeaseLookups.Classifications) + ".");
+            if (!string.IsNullOrEmpty(model.LeaseTerm) && !RE_LeaseLookups.LeaseTerms.Contains(model.LeaseTerm))
+                add("LeaseTerm", "Lease Term \"" + model.LeaseTerm + "\" is not in the list.");
+            if (!string.IsNullOrEmpty(model.ApplicantType) && !RE_LeaseLookups.ApplicantTypes.Contains(model.ApplicantType))
+                add("ApplicantType", "Applicant Type \"" + model.ApplicantType + "\" is not in the list.");
+            if (!string.IsNullOrEmpty(model.ApplicationType) && !RE_LeaseLookups.ApplicationTypes.Contains(model.ApplicationType))
+                add("ApplicationType", "Application Type \"" + model.ApplicationType + "\" is not in the list.");
             if (model.LeaseStartDate.HasValue && model.LeaseEndDate.HasValue && model.LeaseEndDate < model.LeaseStartDate)
-                ModelState.AddModelError("LeaseEndDate", "Lease End Date cannot be before the Lease Start Date.");
+                add("LeaseEndDate", "Lease End Date cannot be before the Lease Start Date.");
             if (model.LeaseIndefinite && model.LeaseEndDate.HasValue)
-                ModelState.AddModelError("LeaseEndDate", "An indefinite lease should not have an end date. Clear the end date or untick Lease Indefinite.");
+                add("LeaseEndDate", "An indefinite lease should not have an end date. Clear the end date or untick Lease Indefinite.");
             if (model.ApplicantType == "Other" && string.IsNullOrWhiteSpace(model.ApplicantTypeOther))
-                ModelState.AddModelError("ApplicantTypeOther", "Please specify the applicant type.");
+                add("ApplicantTypeOther", "Please specify the applicant type.");
             if (model.ContactType == "Authorised Representative" && string.IsNullOrWhiteSpace(model.AuthorisedRepresentative))
-                ModelState.AddModelError("AuthorisedRepresentative", "Enter the Authorised Representative's full name.");
+                add("AuthorisedRepresentative", "Enter the Authorised Representative's full name.");
             if (model.LeasedAreaSqm.HasValue && model.LeasedAreaSqm < 0)
-                ModelState.AddModelError("LeasedAreaSqm", "Leased Area cannot be negative.");
+                add("LeasedAreaSqm", "Leased Area cannot be negative.");
             if (model.DepositHeld.HasValue && model.DepositHeld < 0)
-                ModelState.AddModelError("DepositHeld", "Deposit Held cannot be negative.");
+                add("DepositHeld", "Deposit Held cannot be negative.");
             if (model.TerminationNoticePeriodMonths.HasValue && (model.TerminationNoticePeriodMonths < 0 || model.TerminationNoticePeriodMonths > 120))
-                ModelState.AddModelError("TerminationNoticePeriodMonths", "Notice period must be between 0 and 120 months.");
+                add("TerminationNoticePeriodMonths", "Notice period must be between 0 and 120 months.");
+            if (checkDatabase && model.RE_FacilityUnitId.HasValue
+                && !string.Equals(model.RecordStatus, RE_LeaseLookups.StatusInactive, StringComparison.OrdinalIgnoreCase))
+            {
+                var other = ActiveLeases().Where(l => l.RE_FacilityUnitId == model.RE_FacilityUnitId && l.Id != model.Id
+                    && l.RecordStatus != RE_LeaseLookups.StatusInactive).Select(l => l.LeaseReferenceNumber).FirstOrDefault();
+                if (other != null)
+                    add("RE_FacilityUnitId", "This unit is already linked to active lease " + other + ".");
+            }
+            return errors;
         }
 
         /// <summary>

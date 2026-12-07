@@ -11,13 +11,21 @@
     {
         <div class="alert alert-success"><i class="fa fa-check-circle"></i> @TempData["SuccessMessage"] You can capture another lease below, or close.</div>
     }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="alert alert-danger"><i class="fa fa-exclamation-circle"></i> @TempData["ErrorMessage"]</div>
+    }
 
     <div class="admin-header-card">
         <h1>@(isEdit ? "Edit Lease " + Model.LeaseReferenceNumber : "Capture Lease Details")</h1>
         <p>Record the lease information and assign the lease category for management, billing and reporting.</p>
+        @if (!isEdit)
+        {
+            <p style="margin-top:6px;">Many existing leases to load? <a href="@Url.Action("OnboardLeases")" style="color:#e8c15a; font-weight:600;">Onboard existing leases from a spreadsheet</a></p>
+        }
     </div>
 
-    @using (Html.BeginForm("CaptureLease", "RealEstateAdmin", FormMethod.Post, new { id = "leaseForm", novalidate = "novalidate" }))
+    @using (Html.BeginForm("CaptureLease", "RealEstateAdmin", FormMethod.Post, new { id = "leaseForm", novalidate = "novalidate", enctype = "multipart/form-data" }))
     {
         @Html.AntiForgeryToken()
         @Html.HiddenFor(m => m.Id)
@@ -79,6 +87,12 @@
                 <label for="LeasedAreaSqm">Leased Area (Size, m²)</label>
                 @Html.TextBoxFor(m => m.LeasedAreaSqm, new { @class = "form-control", type = "number", step = "0.01", min = "0" })
                 @Html.ValidationMessageFor(m => m.LeasedAreaSqm, "", new { @class = "text-danger" })
+            </div>
+            <div class="col-sm-6 form-group">
+                <label for="RE_FacilityUnitId">Facility Unit (Business Hub / Commercial)</label>
+                @Html.DropDownListFor(m => m.RE_FacilityUnitId, (IEnumerable<SelectListItem>)ViewBag.FacilityUnits, "-- Not linked to a unit --", new { @class = "form-control" })
+                <small class="text-muted">Pick the unit this tenant occupies. The unit then shows as occupied, so it is not offered to new applicants.</small>
+                @Html.ValidationMessageFor(m => m.RE_FacilityUnitId, "", new { @class = "text-danger" })
             </div>
         </div>
     </div>
@@ -244,6 +258,11 @@
                 <label for="ApplicantTypeOther">Other, please specify</label>
                 @Html.TextBoxFor(m => m.ApplicantTypeOther, new { @class = "form-control" })
                 @Html.ValidationMessageFor(m => m.ApplicantTypeOther, "", new { @class = "text-danger" })
+            </div>
+            <div class="col-sm-4 form-group">
+                <label for="ApplicationType">Application Type</label>
+                @Html.DropDownListFor(m => m.ApplicationType, new SelectList((string[])ViewBag.ApplicationTypes, Model.ApplicationType), "-- Select --", new { @class = "form-control" })
+                @Html.ValidationMessageFor(m => m.ApplicationType, "", new { @class = "text-danger" })
             </div>
             <div class="col-sm-4 form-group">
                 <label for="RegistrationNumber">ID / Registration Number</label>
@@ -428,6 +447,31 @@
         </div>
     </div>
 
+    <div class="admin-card">
+        <div class="re-section-title">Supporting Documents</div>
+        <p class="text-muted" style="margin-bottom:10px;">Attach the signed lease, municipal item, advert or other documents for this lease (PDF, Word or image, up to 10 MB each). @(isEdit ? "Documents already on the lease are listed on the lease details page." : "")</p>
+        <div id="leaseDocRows">
+            <div class="row lease-doc-row">
+                <div class="col-sm-4 form-group">
+                    <label>Document Type</label>
+                    <select name="leaseFileTypes" class="form-control">
+                        <option value="">-- Select --</option>
+                        @foreach (string t in ViewBag.LeaseDocumentTypes) { <option value="@t">@t</option> }
+                    </select>
+                </div>
+                <div class="col-sm-4 form-group">
+                    <label>Description (optional)</label>
+                    <input type="text" name="leaseFileDescriptions" class="form-control" maxlength="200" />
+                </div>
+                <div class="col-sm-4 form-group">
+                    <label>File</label>
+                    <input type="file" name="leaseFiles" class="form-control" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" />
+                </div>
+            </div>
+        </div>
+        <button type="button" class="btn-re-outline" id="btnAddLeaseDoc"><i class="fa fa-plus"></i> Add another document</button>
+    </div>
+
         <div class="admin-card" style="display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
             <a class="btn-re-outline" href="@(isEdit ? Url.Action("LeaseDetails", new { id = Model.Id }) : Url.Action("LeaseDashboard"))">Close</a>
             <button type="button" class="btn-re-gold" id="btnSubmitLease"><i class="fa fa-check"></i> Submit</button>
@@ -465,6 +509,11 @@
                 req('TenantName', 'Tenant Name is required.'),
                 req('LeaseClassification', 'Select a Lease Classification.')
             ].filter(function (e) { return e; });
+            document.querySelectorAll('#leaseDocRows .lease-doc-row').forEach(function (row) {
+                var f = row.querySelector('input[type=file]'), t = row.querySelector('select');
+                if (f.files.length && !t.value) { errors.push('Select the document type for ' + f.files[0].name + '.'); }
+                if (f.files.length && f.files[0].size > 10 * 1024 * 1024) { errors.push(f.files[0].name + ' is larger than 10 MB.'); }
+            });
             var s = document.getElementById('LeaseStartDate').value, e = document.getElementById('LeaseEndDate').value;
             if (s && e && e < s) { errors.push('Lease End Date cannot be before the Lease Start Date.'); }
             if (errors.length) {
@@ -486,6 +535,13 @@
             this.disabled = true;
             this.innerHTML = 'Saving...';
             document.getElementById('leaseForm').submit();
+        });
+
+        document.getElementById('btnAddLeaseDoc').addEventListener('click', function () {
+            var rows = document.getElementById('leaseDocRows');
+            var copy = rows.querySelector('.lease-doc-row').cloneNode(true);
+            copy.querySelectorAll('input, select').forEach(function (el) { el.value = ''; });
+            rows.appendChild(copy);
         });
 
         // GIS Viewer link (IR014) deferred until after UC01-05/UCXX (DPRE-Q04/Q22, 26 Nov 2026); it will come through a GIS integration.

@@ -53,6 +53,7 @@
             <div class="col-sm-3"><dt>Street Address (Physical)</dt><dd>@Show(Model.PhysicalStreetAddress)</dd></div>
             <div class="col-sm-3"><dt>CCA</dt><dd>@Show(Model.Cca)</dd></div>
             <div class="col-sm-3"><dt>Leased Area (m²)</dt><dd>@Show(Model.LeasedAreaSqm)</dd></div>
+            <div class="col-sm-6"><dt>Facility Unit</dt><dd>@(Model.FacilityUnit != null ? Model.FacilityUnit.Facility.Name + ": " + Model.FacilityUnit.UnitType + " (" + Model.FacilityUnit.UnitSize.ToString("0.##") + " m²)" : "Not linked to a unit")</dd></div>
         </dl>
     </div>
     <div class="admin-card">
@@ -97,6 +98,7 @@
             <div class="col-sm-3"><dt>Tenant Code</dt><dd>@Show(Model.TenantCode)</dd></div>
             <div class="col-sm-3"><dt>Applicant Type</dt><dd>@Show(Model.ApplicantType)</dd></div>
             <div class="col-sm-3"><dt>Other Applicant Type</dt><dd>@Show(Model.ApplicantTypeOther)</dd></div>
+            <div class="col-sm-3"><dt>Application Type</dt><dd>@Show(Model.ApplicationType)</dd></div>
             <div class="col-sm-3"><dt>ID / Registration Number</dt><dd>@Show(Model.RegistrationNumber)</dd></div>
             <div class="col-sm-3"><dt>VAT Registration Number</dt><dd>@Show(Model.VatRegistrationNumber)</dd></div>
             <div class="col-sm-3"><dt>Domicilium Building</dt><dd>@Show(Model.DomiciliumBuildingNumberAndName)</dd></div>

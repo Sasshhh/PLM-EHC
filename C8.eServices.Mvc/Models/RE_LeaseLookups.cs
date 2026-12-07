@@ -113,6 +113,14 @@ namespace C8.eServices.Mvc.Models
         // Ekurhuleni bounding box used to sanity-check Telecom coordinates (ASSUMPTION, DPRE-Q49).
         public const decimal EkurhuleniMinLat = -26.55m, EkurhuleniMaxLat = -25.90m, EkurhuleniMinLng = 27.95m, EkurhuleniMaxLng = 28.75m;
 
+        /// <summary>
+        /// SDS UCXX Step 5 "Application Type". The SDS gives no values. ASSUMPTION (to confirm with the BA): how the lease came about.
+        /// </summary>
+        public static readonly string[] ApplicationTypes = { "New Lease", "Renewal", "Extension", "Cession/Transfer" };
+
+        /// <summary>Where a lease record came from. "Import" is only used by the test-data script.</summary>
+        public const string SourceCapture = "Capture", SourceOnboarded = "Onboarded", SourceApplication = "Application";
+
         public static readonly string[] ContactTypes = { "Tenant", "Authorised Representative" };
         public static readonly string[] RecordStatuses = { "Active", "Inactive" };
         public static readonly string[] PaymentFrequencies = { "Monthly", "Quarterly", "Bi-Annually", "Annually" };
