@@ -2017,7 +2017,7 @@ namespace C8.eServices.Mvc.Controllers
         }
 
         // GET: RealEstateAdmin/ManageWorkflow
-        [Authorize(Roles = "Administrators, Back Office System Administrator, Area Manager, Property Manager, Property Officer")]
+        [Authorize(Roles = "Administrators, Back Office System Administrator, Area Manager, Property Manager")]
         public ActionResult ManageWorkflow()
         {
             Initialise();

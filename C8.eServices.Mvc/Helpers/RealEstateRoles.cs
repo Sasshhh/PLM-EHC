@@ -7,9 +7,10 @@ namespace C8.eServices.Mvc.Helpers
 {
     /// <summary>
     /// Real Estate (DPRE) role names in one place.
-    /// Decided with Sash 27 Nov 2026: in Real Estate the Property Officer does all the work the system calls
-    /// "Property Manager" work. This applies to Real Estate screens and tasks only: Property Officer is NOT an alias
-    /// of the EHC Property Manager (= CEO) role, so Property Officers never see EHC housing screens.
+    /// Decided with Sash 7 Dec 2026 (replaces the 27 Nov decision): the Property Officer is the SDS "Property/LED Officer"
+    /// and does Lease Administration (UCXX lease register, capture, waiting list, capture for an applicant). The
+    /// Property Manager keeps all the application work (assessment, risk assessment, reviews, lease agreements, PTO,
+    /// unit configuration, workflow, inspections). Property Officer is NOT an alias of the EHC Property Manager (= CEO) role.
     /// The DPRE Head of Department and DPRE Evaluation Committee roles take over from the borrowed roles
     /// (Back Office System Administrator, Area Manager) as soon as they have members; until then the old roles still work.
     /// </summary>
@@ -21,14 +22,21 @@ namespace C8.eServices.Mvc.Helpers
         public const string FinanceAdministrator = "Finance Administrator";
         public const string DepartmentalRepresentative = "Departmental Representative";
 
-        /// <summary>Roles allowed to do Real Estate "Property Manager" work, in routing order.</summary>
-        public static readonly string[] PropertyManagerWork = { PropertyOfficer, "Property Manager", "Property Managers" };
+        /// <summary>Roles allowed to do Real Estate "Property Manager" (application) work, in routing order.</summary>
+        public static readonly string[] PropertyManagerWork = { "Property Manager", "Property Managers" };
+        /// <summary>Roles allowed to do Lease Administration (UCXX and the lease admin screens).</summary>
+        public static readonly string[] LeaseAdministrationWork = { PropertyOfficer, "Property Manager", "Property Managers" };
         public static readonly string[] HeadOfDepartmentWork = { HeadOfDepartment, "Back Office System Administrator" };
         public static readonly string[] CommitteeWork = { EvaluationCommittee, "Area Manager", "Area Managers" };
 
         public static bool CanDoPropertyManagerWork(IPrincipal user)
         {
             return user != null && PropertyManagerWork.Any(user.IsInRole);
+        }
+
+        public static bool CanDoLeaseAdministration(IPrincipal user)
+        {
+            return user != null && LeaseAdministrationWork.Any(user.IsInRole);
         }
 
         /// <summary>

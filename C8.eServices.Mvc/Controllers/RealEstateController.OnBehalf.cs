@@ -33,7 +33,7 @@ namespace C8.eServices.Mvc.Controllers
         private bool CanCaptureOnBehalf()
         {
             return User != null && User.Identity.IsAuthenticated &&
-                   (RealEstateRoles.CanDoPropertyManagerWork(User) || User.IsInRole("Back Office System Administrator") ||
+                   (RealEstateRoles.CanDoLeaseAdministration(User) || User.IsInRole("Back Office System Administrator") ||
                     User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"));
         }
 
