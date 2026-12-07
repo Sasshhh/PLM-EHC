@@ -19,7 +19,7 @@
     <div class="admin-header-card">
         <h1>@(isEdit ? "Edit Lease " + Model.LeaseReferenceNumber : "Capture Lease Details")</h1>
         <p>Record the lease information and assign the lease category for management, billing and reporting.</p>
-        @if (!isEdit)
+        @if (!isEdit && C8.eServices.Mvc.Controllers.RealEstateAdminController.LeaseOnboardingEnabled)
         {
             <p style="margin-top:6px;">Many existing leases to load? <a href="@Url.Action("OnboardLeases")" style="color:#e8c15a; font-weight:600;">Onboard existing leases from a spreadsheet</a></p>
         }

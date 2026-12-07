@@ -64,7 +64,10 @@
             <h3 style="margin-bottom:0;">Leases</h3>
             <div style="display:flex; gap:8px;">
                 <a class="btn-re-outline" href="@Url.Action("LeaseDashboard")"><i class="fa fa-th"></i> Dashboard</a>
+                @if (C8.eServices.Mvc.Controllers.RealEstateAdminController.LeaseOnboardingEnabled)
+                {
                 <a class="btn-re-outline" href="@Url.Action("OnboardLeases")"><i class="fa fa-upload"></i> Onboard Existing Leases</a>
+                }
                 <a class="btn-re-gold" href="@Url.Action("CaptureLease")"><i class="fa fa-plus"></i> Capture Lease</a>
             </div>
         </div>

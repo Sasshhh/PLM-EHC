@@ -21,6 +21,12 @@ namespace C8.eServices.Mvc.Controllers
     /// </summary>
     public partial class RealEstateAdminController
     {
+        /// <summary>
+        /// Sash 7 Dec 2026: keep the spreadsheet onboarding code, but switched off (no menu, no buttons, pages return 404).
+        /// Set to true to switch it back on; the menu item and buttons appear again by themselves.
+        /// </summary>
+        public const bool LeaseOnboardingEnabled = false;
+
         private const string OnboardSessionKey = "RE_LeaseOnboardBatch";
         private const int OnboardMaxRows = 5000;
 
@@ -144,6 +150,7 @@ namespace C8.eServices.Mvc.Controllers
         // GET: RealEstateAdmin/OnboardLeases
         public ActionResult OnboardLeases()
         {
+            if (!LeaseOnboardingEnabled) return HttpNotFound();
             var denied = EnsureLeaseAdmin();
             if (denied != null) return denied;
             Initialise();
@@ -154,6 +161,7 @@ namespace C8.eServices.Mvc.Controllers
         // GET: RealEstateAdmin/LeaseOnboardingTemplate  (blank .xlsx with the UCXX columns and dropdowns)
         public ActionResult LeaseOnboardingTemplate()
         {
+            if (!LeaseOnboardingEnabled) return HttpNotFound();
             var denied = EnsureLeaseAdmin();
             if (denied != null) return denied;
             Initialise();
@@ -237,6 +245,7 @@ namespace C8.eServices.Mvc.Controllers
         [ValidateAntiForgeryToken]
         public ActionResult OnboardLeases(HttpPostedFileBase registerFile, int? defaultCccId)
         {
+            if (!LeaseOnboardingEnabled) return HttpNotFound();
             var denied = EnsureLeaseAdmin();
             if (denied != null) return denied;
             Initialise();
@@ -282,6 +291,7 @@ namespace C8.eServices.Mvc.Controllers
         [ValidateAntiForgeryToken]
         public ActionResult ConfirmOnboardLeases(string token)
         {
+            if (!LeaseOnboardingEnabled) return HttpNotFound();
             var denied = EnsureLeaseAdmin();
             if (denied != null) return denied;
             Initialise();
@@ -335,6 +345,7 @@ namespace C8.eServices.Mvc.Controllers
         [ValidateAntiForgeryToken]
         public ActionResult CancelOnboardLeases()
         {
+            if (!LeaseOnboardingEnabled) return HttpNotFound();
             var denied = EnsureLeaseAdmin();
             if (denied != null) return denied;
             Session.Remove(OnboardSessionKey);
