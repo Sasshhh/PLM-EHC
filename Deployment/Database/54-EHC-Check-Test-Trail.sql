@@ -67,11 +67,11 @@ BEGIN
 
     DECLARE @sql nvarchar(max) = N'
     SELECT ''Queued'' AS State, q.EmailQueueId, q.QueueDateTime, NULL AS ProcessedDateTime, q.ToList, ad.Who, q.Subject, q.FailureCount
-    FROM ' + QUOTENAME(@CesarDb) + N'.dbo.tb_EmailQueue q JOIN #Addr ad ON LOWER(q.ToList) LIKE ''%'' + ad.Email + ''%''
+    FROM ' + QUOTENAME(@CesarDb) + N'.dbo.tb_EmailQueue q JOIN #Addr ad ON LOWER(q.ToList) COLLATE DATABASE_DEFAULT LIKE (''%'' + ad.Email + ''%'') COLLATE DATABASE_DEFAULT
     WHERE q.QueueDateTime >= @Since
     UNION ALL
     SELECT ''Sent'', p.EmailQueueId, p.QueueDateTime, p.ProcessedDateTime, p.ToList, ad.Who, p.Subject, p.FailureCount
-    FROM ' + QUOTENAME(@CesarDb) + N'.dbo.tb_EmailQueueProcessed p JOIN #Addr ad ON LOWER(p.ToList) LIKE ''%'' + ad.Email + ''%''
+    FROM ' + QUOTENAME(@CesarDb) + N'.dbo.tb_EmailQueueProcessed p JOIN #Addr ad ON LOWER(p.ToList) COLLATE DATABASE_DEFAULT LIKE (''%'' + ad.Email + ''%'') COLLATE DATABASE_DEFAULT
     WHERE p.QueueDateTime >= @Since
     ORDER BY 3;';
     EXEC sp_executesql @sql, N'@Since datetime', @Since = @Since;

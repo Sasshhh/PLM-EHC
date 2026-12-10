@@ -12881,7 +12881,7 @@ Activating your billing account and debit order mandate is required before occup
                 var NotMatched = "Unit Not Matched";
                 ApplicationAllocatedProperty EmptyUnit = new ApplicationAllocatedProperty();
 
-                propertyLeaseApplication = _context.PropertyLeaseApplications.Include(r => r.PurchaserType).Include(x=>x.SecAppTitleType).Include(r => r.HumanEHCOptions).Include(r => r.IncomeSource).Include(r => r.TitleType).Include(r => r.IdentificationType).Where(x => x.Id == refNo).FirstOrDefault();
+                propertyLeaseApplication = _context.PropertyLeaseApplications.Include(r => r.PurchaserType).Include(x=>x.SecAppTitleType).Include(r => r.HumanEHCOptions).Include(r => r.IncomeSource).Include(r => r.SecAppIncomeSource).Include(r => r.TitleType).Include(r => r.IdentificationType).Where(x => x.Id == refNo).FirstOrDefault();
                 applicantUnit = _context.ApplicantUnits.FirstOrDefault(x => x.PropertyLeaseApplicationId == propertyLeaseApplication.Id && x.IsActive && !x.IsDeleted) ?? null;
                 purchaserType = _context.PurchaserType.Where(x => x.Id == propertyLeaseApplication.PurchaserTypeId).FirstOrDefault();
                 if (applicantUnit != null)
