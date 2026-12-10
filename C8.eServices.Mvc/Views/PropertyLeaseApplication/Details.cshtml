@@ -1230,7 +1230,7 @@
                                                             </div>
                                                             <label class="control-label col-md-2">Co-Tenant Declaration</label>
                                                             <div class="col-md-3">
-                                                                <input type="text" class="form-control" readonly="readonly" value="@(Model.PropertyLeaseApplication.SecAppDeclarationAccepted == true ? "Accepted by main applicant" + (Model.PropertyLeaseApplication.SecAppDeclarationDate.HasValue ? " on " + Model.PropertyLeaseApplication.SecAppDeclarationDate.Value.ToString("yyyy-MM-dd HH:mm") : "") : "Not accepted")" />
+                                                                <input type="text" class="form-control" readonly="readonly" value="@(Model.PropertyLeaseApplication.SecAppDeclarationAccepted == true ? "Accepted" + (Model.PropertyLeaseApplication.SecAppDeclarationDate.HasValue ? " " + Model.PropertyLeaseApplication.SecAppDeclarationDate.Value.ToString("yyyy-MM-dd HH:mm") : "") : "Not accepted")" />
                                                             </div>
                                                         </div>
                                                         <div class="form-group">
