@@ -3268,11 +3268,33 @@ namespace C8.eServices.Mvc.Helpers
                 var ActivityTrackerMessage = core.ActivityTrackerMessages.FirstOrDefault(x => x.Key == ActivityTrackerMessageKeys.at_change_application_status).Description.ToString();
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{0}", findApplication.Status.Name);
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{1}", Key.Name);
-                var Result = ActivityTrackerAudit(core, PropertyLeaseId, ActivityTrackerMessage, findApplication.CustomerId);
+                // Credit the change to the signed-in staff member (falls back to the applicant for background jobs).
+                var Result = ActivityTrackerAudit(core, PropertyLeaseId, ActivityTrackerMessage, CurrentActorCustomerId(core) ?? findApplication.CustomerId);
             }
 
             findApplication.StatusId = statusId;
             core.SaveChanges();
+        }
+
+        /// <summary>
+        /// Customer id of the signed-in user making the change, or null when there is no web user (background jobs).
+        /// History logs map this customer to its SystemUser, so status changes are credited to the staff member who
+        /// made them instead of the tenant.
+        /// </summary>
+        public static int? CurrentActorCustomerId(eServicesDbContext core)
+        {
+            try
+            {
+                var ctx = HttpContext.Current;
+                if (ctx == null || ctx.User == null || ctx.User.Identity == null || !ctx.User.Identity.IsAuthenticated) return null;
+                var systemUser = core.CurrentSystemUser ?? new IdentityManager(core).CurrentUser(ctx.User);
+                if (systemUser == null) return null;
+                return core.Customers.Where(c => c.SystemUserId == systemUser.Id).Select(c => (int?)c.Id).FirstOrDefault();
+            }
+            catch
+            {
+                return null;
+            }
         }
         public static void ChangeHumanStatus(eServicesDbContext core, int statusId, int ApplicationId)
         {
@@ -3319,7 +3341,7 @@ namespace C8.eServices.Mvc.Helpers
                 var ActivityTrackerMessage = core.ActivityTrackerMessages.FirstOrDefault(x => x.Key == ActivityTrackerMessageKeys.at_change_lease_application_status).Description.ToString();
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{0}", findApplication.Status.Name);
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{1}", Key.Name);
-                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, findApplication.PropertyLeaseApplication.CustomerId);
+                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, CurrentActorCustomerId(core) ?? findApplication.PropertyLeaseApplication.CustomerId);
             }
             findApplication.StatusId = statusId;
             core.SaveChanges();
@@ -3370,7 +3392,7 @@ namespace C8.eServices.Mvc.Helpers
                 var ActivityTrackerMessage = core.ActivityTrackerMessages.FirstOrDefault(x => x.Key == ActivityTrackerMessageKeys.at_change_lease_application_status).Description.ToString();
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{0}", findApplication.Status.Name);
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{1}", Key.Name);
-                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, findApplication.PropertyLeaseApplication.CustomerId);
+                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, CurrentActorCustomerId(core) ?? findApplication.PropertyLeaseApplication.CustomerId);
             }
             findApplication.StatusId = statusId;
             core.SaveChanges();

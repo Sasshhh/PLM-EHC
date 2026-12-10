@@ -27,7 +27,7 @@
                 <tbody>
                     <tr><td style="width:35%;"><strong>Lease Reference No.</strong></td><td>@Model.LeaseDetails.LeaseReferenceNo</td></tr>
                     <tr><td><strong>Tenant Name</strong></td><td>@Model.LeaseDetails.FirstNames @Model.LeaseDetails.LastName</td></tr>
-                    <tr><td><strong>Deposit Amount (R)</strong></td><td>@Model.LeaseDetails.DepositeAmount.ToString("F2")</td></tr>
+                    <tr><td><strong>Deposit Amount (R)</strong></td><td>@Model.LeaseDetails.DepositeAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)</td></tr>
                 </tbody>
             </table>
         </div>

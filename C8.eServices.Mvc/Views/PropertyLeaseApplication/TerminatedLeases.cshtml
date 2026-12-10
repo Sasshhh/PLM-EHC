@@ -129,7 +129,7 @@
                             <td>@Html.DisplayFor(modelItem => item.LeaseReferenceNo)</td>
                             <td>@Html.DisplayFor(modelItem => item.FirstNames) @Html.DisplayFor(modelItem => item.LastName)</td>
                             <td>@(item.PurchaserType != null ? item.PurchaserType.Name : "")</td>
-                            <td>@item.DepositeAmount.ToString("F2")</td>
+                            <td>@item.DepositeAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)</td>
                             <td>@(item.CreatedDateTime.HasValue ? item.CreatedDateTime.Value.ToString("yyyy-MM-dd") : "")</td>
                             <td>@(item.Status != null ? item.Status.Name : "")</td>
                             <td>

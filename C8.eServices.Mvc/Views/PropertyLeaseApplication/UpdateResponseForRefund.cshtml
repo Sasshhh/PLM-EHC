@@ -51,19 +51,19 @@
                             </tr>
                             <tr>
                                 <th>Deposit Held</th>
-                                <td><strong>R @Model.LeaseDetails.DepositeAmount.ToString("F2")</strong></td>
+                                <td><strong>R @Model.LeaseDetails.DepositeAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)</strong></td>
                             </tr>
                             <tr>
                                 <th>Maintenance Cost</th>
-                                <td>R @(Model.LeaseTermination != null && Model.LeaseTermination.MaintenanceCost.HasValue ? Model.LeaseTermination.MaintenanceCost.Value.ToString("F2") : "0.00")</td>
+                                <td>R @(Model.LeaseTermination != null && Model.LeaseTermination.MaintenanceCost.HasValue ? Model.LeaseTermination.MaintenanceCost.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) : "0.00")</td>
                             </tr>
                             <tr>
                                 <th>Approved Deductions</th>
-                                <td>R @(Model.LeaseTermination != null && Model.LeaseTermination.ApprovedDeductions.HasValue ? Model.LeaseTermination.ApprovedDeductions.Value.ToString("F2") : "0.00")</td>
+                                <td>R @(Model.LeaseTermination != null && Model.LeaseTermination.ApprovedDeductions.HasValue ? Model.LeaseTermination.ApprovedDeductions.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) : "0.00")</td>
                             </tr>
                             <tr class="success" style="background-color: #dff0d8 !important;">
                                 <th>Nett Refund Amount</th>
-                                <td><strong style="color: #27ae60; font-size: 1.1em;">R @(Model.LeaseTermination != null && Model.LeaseTermination.NettRefundAmount.HasValue ? Model.LeaseTermination.NettRefundAmount.Value.ToString("F2") : "0.00")</strong></td>
+                                <td><strong style="color: #27ae60; font-size: 1.1em;">R @(Model.LeaseTermination != null && Model.LeaseTermination.NettRefundAmount.HasValue ? Model.LeaseTermination.NettRefundAmount.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) : "0.00")</strong></td>
                             </tr>
                             <tr>
                                 <th>Financial Officer Recommendation</th>

@@ -17784,6 +17784,8 @@ Activating your billing account and debit order mandate is required before occup
                     if (resp != null) MatchingHelper.RoundRobinMarkJobAsFinished(_context, appId, null, resp.Id, Customer.Id);
                 }
                 MatchingHelper.ChangeLeaseStatusII(_context, _context.Status.First(x => x.Key == StatusKeys.AwaitingRefundResponse).Id, LeaseApplication.Id);
+                // Keep the application status in step with the lease during the refund steps.
+                MatchingHelper.ChangeApplicationStatus(_context, _context.Status.First(x => x.Key == StatusKeys.AwaitingRefundResponse).Id, appId);
                 int rmId = EHCWorkflowEngine.RefundRevenueManagerId(_context);
                 EHCWorkflowEngine.OpenRefundTask(_context, appId, ResponsibilityTypeKeys.DepositRefundResponse, rmId);
 
@@ -17793,7 +17795,7 @@ Activating your billing account and debit order mandate is required before occup
                 // UC031 step 18: notify the tenant and the Revenue Manager (with the reason when not recommended).
                 var nett = LeaseTermination.NettRefundAmount ?? 0m;
                 var msg = $"The deposit refund for lease {LeaseApplication.LeaseReferenceNo} has been processed: {recommendation}. "
-                        + $"Deposit R {LeaseApplication.DepositeAmount:0.00}, maintenance R {maintenance:0.00}, deductions R {deductions:0.00}, nett refund R {nett:0.00}."
+                        + $"Deposit R {LeaseApplication.DepositeAmount.ToString("0.00", CultureInfo.InvariantCulture)}, maintenance R {maintenance.ToString("0.00", CultureInfo.InvariantCulture)}, deductions R {deductions.ToString("0.00", CultureInfo.InvariantCulture)}, nett refund R {nett.ToString("0.00", CultureInfo.InvariantCulture)}."
                         + (!recommended ? " Reason: " + reason : "")
                         + " Status: Awaiting Deposit Refund Response.";
                 EHCWorkflowEngine.NotifyRefundParties(_context, appId, new[] { rcsApps != null ? rcsApps.CustomerId : 0, rmId }, "Deposit refund - awaiting response", msg);
@@ -17931,10 +17933,11 @@ Activating your billing account and debit order mandate is required before occup
                         // UC032 step 14: Awaiting Refund Authorisation, task + notification to the CEO (AppSettings s_ceo).
                         var status = _context.Status.First(x => x.Key == StatusKeys.AwaitingRefundAuthorisation);
                         MatchingHelper.ChangeLeaseStatusII(_context, status.Id, LeaseApplication.Id);
+                        MatchingHelper.ChangeApplicationStatus(_context, status.Id, rcsApps.Id);
                         int ceoId = EHCWorkflowEngine.RefundCeoId(_context);
                         EHCWorkflowEngine.OpenRefundTask(_context, rcsApps.Id, ResponsibilityTypeKeys.RefundAuthorisation, ceoId);
                         EHCWorkflowEngine.NotifyRefundParties(_context, rcsApps.Id, new[] { ceoId }, "Deposit refund - awaiting your authorisation",
-                            $"The Revenue Manager supported the deposit refund for lease {LeaseApplication.LeaseReferenceNo} (nett refund R {nettRm:0.00}). Please authorise it under Terminations > Terminated Leases.");
+                            $"The Revenue Manager supported the deposit refund for lease {LeaseApplication.LeaseReferenceNo} (nett refund R {nettRm.ToString("0.00", CultureInfo.InvariantCulture)}). Please authorise it under Terminations > Terminated Leases.");
                     }
                     else
                     {
@@ -17942,6 +17945,7 @@ Activating your billing account and debit order mandate is required before occup
                         // tenant and CSO / supervisor told the reason.
                         var status = _context.Status.First(x => x.Key == StatusKeys.AwaitingDepositRefundProcessing);
                         MatchingHelper.ChangeLeaseStatusII(_context, status.Id, LeaseApplication.Id);
+                        MatchingHelper.ChangeApplicationStatus(_context, status.Id, rcsApps.Id);
                         int supId = EHCWorkflowEngine.RefundSupervisorId(_context, rcsApps.Id);
                         EHCWorkflowEngine.OpenRefundTask(_context, rcsApps.Id, ResponsibilityTypeKeys.DepositRefundProcessing, supId);
                         EHCWorkflowEngine.NotifyRefundParties(_context, rcsApps.Id, new[] { rcsApps.CustomerId, supId, EHCWorkflowEngine.RefundCsoId(_context, rcsApps.Id) }, "Deposit refund not supported",
@@ -18080,6 +18084,7 @@ Activating your billing account and debit order mandate is required before occup
                         // Reject: back to the Revenue Manager (Awaiting Deposit Refund Response) with the CEO's reason.
                         var status = _context.Status.First(x => x.Key == StatusKeys.AwaitingRefundResponse);
                         MatchingHelper.ChangeLeaseStatusII(_context, status.Id, LeaseApplication.Id);
+                        MatchingHelper.ChangeApplicationStatus(_context, status.Id, rcsApps.Id);
                         int rmBack = EHCWorkflowEngine.RefundRevenueManagerId(_context);
                         EHCWorkflowEngine.OpenRefundTask(_context, rcsApps.Id, ResponsibilityTypeKeys.DepositRefundResponse, rmBack);
                         EHCWorkflowEngine.NotifyRefundParties(_context, rcsApps.Id, new[] { EHCWorkflowEngine.RefundCsoId(_context, rcsApps.Id), EHCWorkflowEngine.RefundSupervisorId(_context, rcsApps.Id), rmBack }, "Deposit refund rejected by the CEO",
@@ -18094,7 +18099,7 @@ Activating your billing account and debit order mandate is required before occup
                         var finalMsg = CEORefundResponse == "No Refund"
                             ? $"Please note that you will not be receiving any deposit refund due to {Comment}. Lease {LeaseApplication.LeaseReferenceNo} is now terminated."
                             : $"The deposit refund for lease {LeaseApplication.LeaseReferenceNo} has been authorised ({(CEORefundResponse == "Approve Full" ? "Approve Full Refund" : "Approve Partial Refund")}). "
-                              + $"Nett Refund Amount: R {nettFinal:0.00}. A due deposit refund will be forfeited if not claimed within 12 months."
+                              + $"Nett Refund Amount: R {nettFinal.ToString("0.00", CultureInfo.InvariantCulture)}. A due deposit refund will be forfeited if not claimed within 12 months."
                               + (string.IsNullOrWhiteSpace(Comment) ? "" : " Comment: " + Comment)
                               + " The lease is now terminated.";
                         // Approval (Approve Full, Approve Partial, No Refund): Close/terminate the lease
