@@ -3074,13 +3074,20 @@ input[type="checkbox"]:checked + .slider:before {
 
             onFinish: function () {
                 if (typeof coTenantReady === 'function' && coTenantReady() === false) { return; }
+                // Double-submit guard: the form posts once; a second click while it is posting does nothing.
+                if (window.__captureSubmitting) { return; }
+                var captureForm = $("#clientInfo-form");
+                if (captureForm.data('validator') && !captureForm.valid()) { return; }
                 var Purchaser = document.getElementById("PurchaserInformation_PurchaseType").value;
 
                 if (Purchaser != '' && Purchaser != null) {
-
+                    window.__captureSubmitting = true;
+                    $('button[data-direction="finish"]').prop('disabled', true).text('Submitting...');
                     $("#clientInfo-form").submit();
                 }
                 else if ($("#NaturalPersontbl tr").length > 1) {
+                    window.__captureSubmitting = true;
+                    $('button[data-direction="finish"]').prop('disabled', true).text('Submitting...');
                     $("#clientInfo-form").submit();
                 }
                 else {
@@ -4496,6 +4503,13 @@ input[type="checkbox"]:checked + .slider:before {
                 return false;
             }
             if (!validateCoTenantId($('#ApplicantJoint_IDNo').val())) return false;
+            if ($('#CoTenantWorkingYes').is(':checked')) {
+                var empNo = ($('#SecPresentEmployerContactNo').val() || '').trim();
+                if (!/^0[0-9]{9}$/.test(empNo)) {
+                    swal("Co-Tenant", "Please enter a valid 10 digit employer contact number (starting with 0).", "warning");
+                    return false;
+                }
+            }
             if (!$('#CoTenantDeclaration').is(':checked')) {
                 swal("Co-Tenant declaration required",
                      "Please read the main applicant declaration for the co-tenant, then switch on 'I accept the co-tenant declaration above'.",

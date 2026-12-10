@@ -10990,7 +10990,20 @@ Activating your billing account and debit order mandate is required before occup
                     return "Please enter a valid 13 digit South African ID number for the co-tenant.";
                 }
             }
+            else if (coId.Length < 6 || coId.Length > 20 || !coId.All(char.IsLetterOrDigit))
+            {
+                return "Please enter a valid passport number for the co-tenant (6 to 20 letters or digits).";
+            }
             pla.SecAppIDNo = coId;
+            if (pla.SecAppIsWorking == true)
+            {
+                var employerNo = pla.SecPresentEmployerContactNo.Trim();
+                if (employerNo.Length != 10 || !employerNo.All(char.IsDigit) || employerNo[0] != '0')
+                {
+                    return "Please enter a valid 10 digit employer contact number for the co-tenant (starting with 0).";
+                }
+                pla.SecPresentEmployerContactNo = employerNo;
+            }
 
             if (pla.SecAppIsWorking == false)
             {
