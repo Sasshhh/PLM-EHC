@@ -60,10 +60,6 @@
     <Reference Include="Common.Logging.Core, Version=3.0.0.0, Culture=neutral, PublicKeyToken=af08829b84f0328e, processorArchitecture=MSIL">
       <HintPath>..\packages\Common.Logging.Core.3.0.0\lib\net40\Common.Logging.Core.dll</HintPath>
     </Reference>
-    <Reference Include="DotNetZip, Version=1.11.0.0, Culture=neutral, PublicKeyToken=6583c7c814667745, processorArchitecture=MSIL">
-      <HintPath>..\packages\DotNetZip.1.11.0\lib\net20\DotNetZip.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
     <Reference Include="Elmah">
       <HintPath>..\packages\elmah.corelibrary.1.2.2\lib\Elmah.dll</HintPath>
     </Reference>
@@ -218,8 +214,8 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>..\CommonReferences\PdfSharp.dll</HintPath>
     </Reference>
-    <Reference Include="RestSharp, Version=106.6.10.0, Culture=neutral, PublicKeyToken=598062e77f915f75, processorArchitecture=MSIL">
-      <HintPath>..\packages\RestSharp.106.6.10\lib\net452\RestSharp.dll</HintPath>
+    <Reference Include="RestSharp, Version=106.15.0.0, Culture=neutral, PublicKeyToken=598062e77f915f75, processorArchitecture=MSIL">
+      <HintPath>..\packages\RestSharp.106.15.0\lib\net452\RestSharp.dll</HintPath>
     </Reference>
     <Reference Include="Rotativa">
       <HintPath>..\packages\Rotativa.1.7.3\lib\net461\Rotativa.dll</HintPath>
@@ -1737,6 +1733,7 @@
     <Content Include="Views\PropertyLeaseApplication\DepositRefunds.cshtml" />
     <Content Include="Views\PropertyLeaseApplication\StartRefundProcess.cshtml" />
     <Content Include="Views\PropertyLeaseApplication\UpdateRefundResponse.cshtml" />
+    <Content Include="Views\PropertyLeaseApplication\TerminatedLeases.cshtml" />
     <Content Include="Views\PropertyLeaseApplication\UpdateResponseForRefund.cshtml" />
     <Content Include="Views\PropertyLeaseApplication\Test2.cshtml" />
     <Content Include="Views\OpenLinks\RefundProcessDocuments.cshtml" />
@@ -2090,6 +2087,7 @@
     <Compile Include="Helpers\UnitEngine\Concrete\UnitAllocation.cs" />
     <Compile Include="Helpers\WebHepler.cs" />
     <Compile Include="Helpers\RealEstateWorkAllocationHelper.cs" />
+    <Compile Include="Helpers\RoleEquivalence.cs" />
     <Compile Include="Helpers\RealEstateUserAgreementHelper.cs" />
     <Compile Include="Helpers\WorkAllocationHumanHelper.cs" />
     <Compile Include="Helpers\Wso2Helper.cs" />

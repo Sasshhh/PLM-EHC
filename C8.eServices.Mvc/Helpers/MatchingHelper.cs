@@ -94,19 +94,20 @@ namespace C8.eServices.Mvc.Helpers
                 documentCheckLists.Add(addDoc);
             }
 
-            // Co-tenant affidavit / supporting document (BA 2026-11-26): shown when the application has a co-tenant,
-            // required when the co-tenant is not working.
-            var coTenantCheckList = GetCoTenantAffidavitCheckList(core, referenceTypeId);
-            if (coTenantCheckList != null)
+            // Co-tenant documents (UC03, SDS v0.15): shown when the application has a co-tenant.
+            // Copy of ID: always required. Payslip / proof of income: required when employed. Affidavit: required when unemployed.
+            var coTenantApp = core.PropertyLeaseApplications.AsNoTracking()
+                .Where(p => p.Id == rcsappId)
+                .Select(p => new { p.SecondApplicant, p.SecAppIsWorking })
+                .FirstOrDefault();
+            if (coTenantApp != null && coTenantApp.SecondApplicant)
             {
-                var coTenantApp = core.PropertyLeaseApplications.AsNoTracking()
-                    .Where(p => p.Id == rcsappId)
-                    .Select(p => new { p.SecondApplicant, p.SecAppIsWorking })
-                    .FirstOrDefault();
-                if (coTenantApp != null && coTenantApp.SecondApplicant && documentCheckLists.All(chk => chk == null || chk.Id != coTenantCheckList.Id))
+                foreach (var key in CoTenantDocumentKeys)
                 {
+                    var coTenantCheckList = GetCoTenantCheckList(core, referenceTypeId, key);
+                    if (coTenantCheckList == null || documentCheckLists.Any(chk => chk != null && chk.Id == coTenantCheckList.Id)) continue;
                     documentCheckLists.Add(coTenantCheckList);
-                    if (coTenantApp.SecAppIsWorking == false)
+                    if (IsCoTenantDocumentRequired(key, coTenantApp.SecAppIsWorking))
                     {
                         dvm.RequiredDocumentCheckListIds.Add(coTenantCheckList.Id);
                     }
@@ -142,35 +143,75 @@ namespace C8.eServices.Mvc.Helpers
             return dvm;
         }
 
-        /// <summary>The "Co-Tenant Affidavit / Supporting Document" checklist row for this reference type, or null when script 52 has not been run.</summary>
-        public static DocumentCheckList GetCoTenantAffidavitCheckList(eServicesDbContext core, int? referenceTypeId)
+        /// <summary>Co-tenant document types in the order they show on the Document Upload step.</summary>
+        public static readonly string[] CoTenantDocumentKeys =
         {
-            var docType = core.DocumentTypes.FirstOrDefault(dt => dt.Key == DocumentTypeKeys.CoTenantAffidavit && dt.IsActive && !dt.IsDeleted);
+            DocumentTypeKeys.CoTenantIdCopy,
+            DocumentTypeKeys.CoTenantProofOfIncome,
+            DocumentTypeKeys.CoTenantAffidavit
+        };
+
+        /// <summary>
+        /// UC03 (SDS v0.15): ID copy is always required for a co-tenant; proof of income when the co-tenant is employed;
+        /// affidavit when the co-tenant is unemployed.
+        /// </summary>
+        public static bool IsCoTenantDocumentRequired(string documentTypeKey, bool? coTenantEmployed)
+        {
+            if (documentTypeKey == DocumentTypeKeys.CoTenantIdCopy) return true;
+            if (documentTypeKey == DocumentTypeKeys.CoTenantProofOfIncome) return coTenantEmployed == true;
+            if (documentTypeKey == DocumentTypeKeys.CoTenantAffidavit) return coTenantEmployed == false;
+            return false;
+        }
+
+        /// <summary>The checklist row for a co-tenant document type, or null when its deployment script (52 / 53) has not been run.</summary>
+        public static DocumentCheckList GetCoTenantCheckList(eServicesDbContext core, int? referenceTypeId, string documentTypeKey)
+        {
+            var docType = core.DocumentTypes.FirstOrDefault(dt => dt.Key == documentTypeKey && dt.IsActive && !dt.IsDeleted);
             if (docType == null) return null;
             return core.DocumentCheckLists.Include(dcl => dcl.DocumentType)
                 .FirstOrDefault(dcl => dcl.DocumentTypeId == docType.Id && dcl.ReferenceTypeId == referenceTypeId && dcl.IsActive && !dcl.IsDeleted);
         }
 
-        /// <summary>
-        /// True when the application has a co-tenant who is NOT working and no co-tenant affidavit has been uploaded yet.
-        /// Used to stop the application moving on from the document upload step without it.
-        /// </summary>
-        public static bool IsCoTenantAffidavitMissing(eServicesDbContext core, int propertyLeaseApplicationId)
+        /// <summary>The "Co-Tenant Affidavit" checklist row for this reference type, or null when script 52 has not been run.</summary>
+        public static DocumentCheckList GetCoTenantAffidavitCheckList(eServicesDbContext core, int? referenceTypeId)
         {
+            return GetCoTenantCheckList(core, referenceTypeId, DocumentTypeKeys.CoTenantAffidavit);
+        }
+
+        /// <summary>
+        /// Names of the required co-tenant documents that have not been uploaded yet (empty when nothing is missing
+        /// or the application has no co-tenant). Used to stop the application moving on from the document upload step.
+        /// </summary>
+        public static List<string> MissingCoTenantDocuments(eServicesDbContext core, int propertyLeaseApplicationId)
+        {
+            var missing = new List<string>();
             var app = core.PropertyLeaseApplications.AsNoTracking()
                 .Where(p => p.Id == propertyLeaseApplicationId)
                 .Select(p => new { p.SecondApplicant, p.SecAppIsWorking })
                 .FirstOrDefault();
-            if (app == null || !app.SecondApplicant || app.SecAppIsWorking != false) return false;
+            if (app == null || !app.SecondApplicant) return missing;
 
-            var docType = core.DocumentTypes.FirstOrDefault(dt => dt.Key == DocumentTypeKeys.CoTenantAffidavit && dt.IsActive && !dt.IsDeleted);
-            if (docType == null) return false; // script 52 not run yet: do not block applications
+            foreach (var key in CoTenantDocumentKeys)
+            {
+                if (!IsCoTenantDocumentRequired(key, app.SecAppIsWorking)) continue;
+                var docType = core.DocumentTypes.FirstOrDefault(dt => dt.Key == key && dt.IsActive && !dt.IsDeleted);
+                if (docType == null) continue; // script not run yet: do not block applications
 
-            var checkListIds = core.DocumentCheckLists.Where(dcl => dcl.DocumentTypeId == docType.Id && dcl.IsActive && !dcl.IsDeleted).Select(dcl => dcl.Id).ToList();
-            return !core.Documents.Any(d => d.PropertyLeaseApplicationId == propertyLeaseApplicationId
-                                            && checkListIds.Contains(d.DocumentCheckListId)
-                                            && d.IsActive && !d.IsDeleted);
+                var checkListIds = core.DocumentCheckLists.Where(dcl => dcl.DocumentTypeId == docType.Id && dcl.IsActive && !dcl.IsDeleted).Select(dcl => dcl.Id).ToList();
+                var uploaded = core.Documents.Any(d => d.PropertyLeaseApplicationId == propertyLeaseApplicationId
+                                                       && checkListIds.Contains(d.DocumentCheckListId)
+                                                       && d.IsActive && !d.IsDeleted);
+                if (!uploaded) missing.Add(docType.Name);
+            }
+            return missing;
         }
+
+        /// <summary>True when a required co-tenant document (ID copy, proof of income or affidavit) is still missing.</summary>
+        public static bool IsCoTenantDocumentMissing(eServicesDbContext core, int propertyLeaseApplicationId)
+        {
+            return MissingCoTenantDocuments(core, propertyLeaseApplicationId).Count > 0;
+        }
+
         public static DocumentsViewModel DocumentRiskAssessmentOutcome(DocumentsViewModel dvm, eServicesDbContext core, int? referenceId, int? customerId, int? referenceTypeId, int? applicationId, string returnUrl, int rcsappId, bool IsUpload)
         {
             var referenceType = core.ReferenceTypes.Find(referenceTypeId);
@@ -2577,20 +2618,14 @@ namespace C8.eServices.Mvc.Helpers
 
             var app = core.PropertyLeaseApplications.FirstOrDefault(x => x.Id == schedule.PropertyLeaseApplicationId);
             
-            var lease = core.LeaseDetails.FirstOrDefault(l => l.PropertyLeaseApplicationId == app.Id && l.IsActive && !l.IsDeleted);
-            var isExitInspection = false;
-            if (lease != null)
-            {
-                var leaseStatus = core.Status.FirstOrDefault(s => s.Id == lease.StatusId);
-                if (leaseStatus != null && leaseStatus.Key == StatusKeys.AwaitingExitInspection)
-                {
-                    isExitInspection = true;
-                }
-            }
+            // The current lease row decides whether this is an exit inspection (an older row may still be "active").
+            var isExitInspection = EHCWorkflowEngine.IsExitInspection(core, app.Id);
 
             if (isExitInspection)
             {
-                ChangeApplicationStatus(core, (int)core.Status.FirstOrDefault(x => x.Key == StatusKeys.AwaitingExitInspection)?.Id, (int)schedule.PropertyLeaseApplicationId);
+                // Exit inspection: the tenant picked a slot, the supervisor can now conduct the exit inspection.
+                EHCWorkflowEngine.EnsureRefundProcessingMasterData(core);
+                ChangeApplicationStatus(core, (int)core.Status.FirstOrDefault(x => x.Key == StatusKeys.ExitInspectionScheduled)?.Id, (int)schedule.PropertyLeaseApplicationId);
             }
             else
             {
@@ -3233,11 +3268,33 @@ namespace C8.eServices.Mvc.Helpers
                 var ActivityTrackerMessage = core.ActivityTrackerMessages.FirstOrDefault(x => x.Key == ActivityTrackerMessageKeys.at_change_application_status).Description.ToString();
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{0}", findApplication.Status.Name);
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{1}", Key.Name);
-                var Result = ActivityTrackerAudit(core, PropertyLeaseId, ActivityTrackerMessage, findApplication.CustomerId);
+                // Credit the change to the signed-in staff member (falls back to the applicant for background jobs).
+                var Result = ActivityTrackerAudit(core, PropertyLeaseId, ActivityTrackerMessage, CurrentActorCustomerId(core) ?? findApplication.CustomerId);
             }
 
             findApplication.StatusId = statusId;
             core.SaveChanges();
+        }
+
+        /// <summary>
+        /// Customer id of the signed-in user making the change, or null when there is no web user (background jobs).
+        /// History logs map this customer to its SystemUser, so status changes are credited to the staff member who
+        /// made them instead of the tenant.
+        /// </summary>
+        public static int? CurrentActorCustomerId(eServicesDbContext core)
+        {
+            try
+            {
+                var ctx = HttpContext.Current;
+                if (ctx == null || ctx.User == null || ctx.User.Identity == null || !ctx.User.Identity.IsAuthenticated) return null;
+                var systemUser = core.CurrentSystemUser ?? new IdentityManager(core).CurrentUser(ctx.User);
+                if (systemUser == null) return null;
+                return core.Customers.Where(c => c.SystemUserId == systemUser.Id).Select(c => (int?)c.Id).FirstOrDefault();
+            }
+            catch
+            {
+                return null;
+            }
         }
         public static void ChangeHumanStatus(eServicesDbContext core, int statusId, int ApplicationId)
         {
@@ -3284,7 +3341,7 @@ namespace C8.eServices.Mvc.Helpers
                 var ActivityTrackerMessage = core.ActivityTrackerMessages.FirstOrDefault(x => x.Key == ActivityTrackerMessageKeys.at_change_lease_application_status).Description.ToString();
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{0}", findApplication.Status.Name);
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{1}", Key.Name);
-                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, findApplication.PropertyLeaseApplication.CustomerId);
+                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, CurrentActorCustomerId(core) ?? findApplication.PropertyLeaseApplication.CustomerId);
             }
             findApplication.StatusId = statusId;
             core.SaveChanges();
@@ -3335,7 +3392,7 @@ namespace C8.eServices.Mvc.Helpers
                 var ActivityTrackerMessage = core.ActivityTrackerMessages.FirstOrDefault(x => x.Key == ActivityTrackerMessageKeys.at_change_lease_application_status).Description.ToString();
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{0}", findApplication.Status.Name);
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{1}", Key.Name);
-                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, findApplication.PropertyLeaseApplication.CustomerId);
+                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, CurrentActorCustomerId(core) ?? findApplication.PropertyLeaseApplication.CustomerId);
             }
             findApplication.StatusId = statusId;
             core.SaveChanges();

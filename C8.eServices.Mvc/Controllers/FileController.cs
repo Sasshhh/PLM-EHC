@@ -215,9 +215,9 @@ namespace C8.eServices.Mvc.Controllers
                                 DepartmentsApprovalsController dac = new DepartmentsApprovalsController();
                                 PropertyLeaseApplicationController cc = new PropertyLeaseApplicationController();
                                 
-                                // Co-tenant not working: the application only moves on once the co-tenant affidavit is uploaded (BA 2026-11-26).
+                                // Co-tenant (UC03, SDS v0.15): the application only moves on once the required co-tenant documents are uploaded.
                                 if (RcsApplication.Status.Key == StatusKeys.ReuploadApplicationDocs
-                                    && !MatchingHelper.IsCoTenantAffidavitMissing(_context, RcsApplication.Id))
+                                    && !MatchingHelper.IsCoTenantDocumentMissing(_context, RcsApplication.Id))
                                 {
                                     if (RcsApplication.PurchaserTypeId == 1)
                                     {
@@ -1112,9 +1112,9 @@ namespace C8.eServices.Mvc.Controllers
                                     var Result = DA.ActivityTrackerAudit(RcsApplication.Id, ActivityTrackerMessage, customerId);
 
                                 }
-                                // Co-tenant not working: the application only moves on once the co-tenant affidavit is uploaded (BA 2026-11-26).
+                                // Co-tenant (UC03, SDS v0.15): the application only moves on once the required co-tenant documents are uploaded.
                                 if (RcsApplication.Status.Key == StatusKeys.ReuploadApplicationDocs
-                                    && !MatchingHelper.IsCoTenantAffidavitMissing(_context, RcsApplication.Id))
+                                    && !MatchingHelper.IsCoTenantDocumentMissing(_context, RcsApplication.Id))
                                 {
                                     DepartmentsApprovalsController dac = new DepartmentsApprovalsController();
                                     var docresult = dac.CaptureDocChecker(RcsApplication.Id);

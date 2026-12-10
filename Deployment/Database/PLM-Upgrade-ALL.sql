@@ -6,6 +6,7 @@
     2. master data (20-Upgrade-MasterData.sql)  missing lookups/roles/settings, insert-only
     3. EHC gaps    (25-EHC-Gap-MasterData.sql)  EHC keys no seed script created
        co-tenant   (52-EHC-Co-Tenant.sql)       SecAppIsWorking column + co-tenant affidavit document
+                   (53-EHC-Co-Tenant-SDS015.sql) SDS v0.15 co-tenant columns + ID / proof of income documents
     4. checks      (90 + 30)                    result sets listing anything still missing
 
   HOW TO RUN (SSMS):
@@ -68385,8 +68386,8 @@ IF NOT EXISTS (SELECT 1 FROM dbo.AppSettings WHERE [Key] = N'EDRMSACTIVE')
     VALUES (N'EDRMSACTIVE', N'on = also push uploaded documents to EDRMS; off = PLM only (EHC default)', N'EDRMSACTIVE', N'off', 1, 0, GETDATE());
 UPDATE dbo.AppSettings SET [Value] = N'off' WHERE [Key] = N'EDRMSACTIVE' AND ISNULL([Value], N'') <> N'off';
 
--- UC031: CSO "Start Refund" hands the lease to the Client Services Supervisor (Housing Supervisor role),
--- who captures the deductions/recommendation (PropertyLeaseApplicationController.StartRefund / StartRefundProcess).
+-- UC031: after move-out the lease goes to the Client Services Supervisor (Housing Supervisor role),
+-- who captures the deductions/recommendation (PropertyLeaseApplicationController.StartRefundProcess).
 IF NOT EXISTS (SELECT 1 FROM dbo.Status WHERE [Key] = N's_awaiting_deposit_refund_processing')
     INSERT dbo.Status ([Name], [Description], [Key], StatusTypeId, IsActive, IsDeleted, CreatedDateTime)
     VALUES (N'Awaiting Deposit Refund Processing', N'Refund started by the CSO; Client Services Supervisor to process deductions',
@@ -68395,6 +68396,19 @@ IF NOT EXISTS (SELECT 1 FROM dbo.Status WHERE [Key] = N's_awaiting_deposit_refun
 IF NOT EXISTS (SELECT 1 FROM dbo.ResponsibilityTypes WHERE [Key] = N'r_deposit_refund_processing')
     INSERT dbo.ResponsibilityTypes ([Name], [Description], [Key], IsActive, IsDeleted, CreatedDateTime)
     VALUES (N'Deposit Refund Processing', N'Client Services Supervisor processes the deposit refund / deductions (UC031)', N'r_deposit_refund_processing', 1, 0, GETDATE());
+
+-- Exit inspection stages on the application status (lease stays on s_awaiting_exit_inspec):
+-- supervisor publishes slots -> tenant selects one -> supervisor conducts.
+IF NOT EXISTS (SELECT 1 FROM dbo.Status WHERE [Key] = N's_awaiting_exit_inspection_slot_selection')
+    INSERT dbo.Status ([Name], [Description], [Key], StatusTypeId, IsActive, IsDeleted, CreatedDateTime)
+    VALUES (N'Awaiting Applicant to Select Exit Inspection Slots', N'Exit inspection slots published; waiting for the tenant to select one',
+            N's_awaiting_exit_inspection_slot_selection',
+            ISNULL((SELECT TOP (1) StatusTypeId FROM dbo.Status WHERE [Key] = N's_awaiting_exit_inspec'), @rcs), 1, 0, GETDATE());
+IF NOT EXISTS (SELECT 1 FROM dbo.Status WHERE [Key] = N's_exit_inspection_scheduled')
+    INSERT dbo.Status ([Name], [Description], [Key], StatusTypeId, IsActive, IsDeleted, CreatedDateTime)
+    VALUES (N'Exit Inspection Scheduled', N'Tenant selected an exit inspection slot; supervisor to conduct the exit inspection',
+            N's_exit_inspection_scheduled',
+            ISNULL((SELECT TOP (1) StatusTypeId FROM dbo.Status WHERE [Key] = N's_awaiting_exit_inspec'), @rcs), 1, 0, GETDATE());
 
 COMMIT TRANSACTION;
 PRINT 'EHC gap master data applied.';
@@ -68518,6 +68532,153 @@ IF OBJECT_ID('tempdb..#upgrade_ok') IS NULL OR NOT EXISTS (SELECT 1 FROM #upgrad
 BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK;
     RAISERROR('UPGRADE STOPPED in part "52-EHC-Co-Tenant.sql" (batch 11). Read the error above, fix it, then run the whole file again (it is safe to re-run).', 16, 1) WITH NOWAIT;
+    SET NOEXEC ON;
+END
+GO
+
+/******************************************************************************
+   PART: EHC co-tenant (SDS v0.15): relationship, ID type, employer contact, declaration, ID + income documents  (53-EHC-Co-Tenant-SDS015.sql)
+******************************************************************************/
+RAISERROR('--- EHC co-tenant (SDS v0.15): relationship, ID type, employer contact, declaration, ID + income documents ---', 0, 1) WITH NOWAIT;
+GO
+/* 53 - EHC UC03 Submit Application for Lease: co-tenant changes from SDS v0.15 (26 Nov 2026)
+   ------------------------------------------------------------------------------------------
+   Run AFTER 52-EHC-Co-Tenant.sql (or PLM-Upgrade-ALL.sql, which runs both) and BEFORE deploying
+   the build that contains this change: the new build reads these columns on every application query.
+
+   What it does (safe to run more than once):
+     1. Adds co-tenant columns to dbo.PropertyLeaseApplications and dbo.PropertyLeaseApplicationAudits:
+          SecAppRelationship          nvarchar(50)  NULL  Relationship to Main Applicant
+          SecAppIdType                nvarchar(20)  NULL  'SA ID' or 'Passport'
+          SecPresentEmployerContactNo nvarchar(20)  NULL  Employer contact number (employed co-tenant)
+          SecAppDeclarationAccepted   bit           NULL  Main applicant declaration for the co-tenant
+          SecAppDeclarationDate       datetime      NULL  When it was accepted
+     2. Adds document types + checklist rows for the co-tenant uploads on the Document Upload step:
+          dt_co_tenant_id_copy          Co-Tenant Copy of ID / Passport           (always required for a co-tenant)
+          dt_co_tenant_proof_of_income  Co-Tenant Payslip / Proof of Income       (required when the co-tenant is employed)
+        and renames dt_co_tenant_affidavit (script 52) to "Co-Tenant Affidavit"   (required when unemployed)
+*/
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+
+IF COL_LENGTH(N'dbo.PropertyLeaseApplications', N'SecAppIsWorking') IS NULL
+BEGIN
+    RAISERROR('Run 52-EHC-Co-Tenant.sql first (column PropertyLeaseApplications.SecAppIsWorking is missing).', 16, 1);
+    RETURN;
+END
+
+BEGIN TRAN;
+
+/* 1. Columns ------------------------------------------------------------------------------- */
+DECLARE @cols TABLE (Name sysname, Def nvarchar(50));
+INSERT @cols VALUES (N'SecAppRelationship', N'nvarchar(50) NULL'),
+                    (N'SecAppIdType', N'nvarchar(20) NULL'),
+                    (N'SecPresentEmployerContactNo', N'nvarchar(20) NULL'),
+                    (N'SecAppDeclarationAccepted', N'bit NULL'),
+                    (N'SecAppDeclarationDate', N'datetime NULL');
+
+DECLARE @tbl sysname, @col sysname, @def nvarchar(50), @sql nvarchar(400);
+DECLARE c CURSOR LOCAL FAST_FORWARD FOR
+    SELECT t.T, c.Name, c.Def FROM @cols c
+    CROSS JOIN (VALUES (N'PropertyLeaseApplications'), (N'PropertyLeaseApplicationAudits')) t(T);
+OPEN c;
+FETCH NEXT FROM c INTO @tbl, @col, @def;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    IF OBJECT_ID(N'dbo.' + @tbl, 'U') IS NOT NULL AND COL_LENGTH(N'dbo.' + @tbl, @col) IS NULL
+    BEGIN
+        SET @sql = N'ALTER TABLE dbo.' + QUOTENAME(@tbl) + N' ADD ' + QUOTENAME(@col) + N' ' + @def + N';';
+        EXEC (@sql);
+        PRINT 'Added column ' + @tbl + '.' + @col;
+    END
+    ELSE PRINT 'Exists column ' + @tbl + '.' + @col + ' (or no table)';
+    FETCH NEXT FROM c INTO @tbl, @col, @def;
+END
+CLOSE c; DEALLOCATE c;
+
+/* Existing co-tenants were all captured with a South African ID. */
+EXEC (N'UPDATE dbo.PropertyLeaseApplications SET SecAppIdType = N''SA ID'' WHERE SecondApplicant = 1 AND SecAppIdType IS NULL;');
+
+/* 2. Document types + checklist rows ------------------------------------------------------- */
+DECLARE @AffidavitTypeId INT = (SELECT TOP 1 Id FROM dbo.DocumentTypes WHERE [Key] = N'dt_affidavit_document');
+DECLARE @RefTypeId INT = (SELECT TOP 1 Id FROM dbo.ReferenceTypes WHERE [Key] = N'rt_upload_rcs');
+IF @RefTypeId IS NULL BEGIN RAISERROR('Reference type rt_upload_rcs not found.', 16, 1); ROLLBACK; RETURN; END
+
+DECLARE @AppId INT, @DeptId INT, @UserId INT;
+SELECT TOP 1 @AppId = c.ApplicationId, @DeptId = c.DepartmentId, @UserId = c.CreatedBySystemUserId
+FROM dbo.DocumentCheckLists c
+WHERE c.DocumentTypeId = @AffidavitTypeId AND c.ReferenceTypeId = @RefTypeId AND c.IsActive = 1 AND c.IsDeleted = 0
+ORDER BY c.Id;
+IF @AppId IS NULL SELECT @AppId = Id FROM dbo.Applications WHERE [Key] = N'a_rates_clearance_system';
+IF @AppId IS NULL BEGIN RAISERROR('Could not resolve the Application for the checklist rows.', 16, 1); ROLLBACK; RETURN; END
+
+UPDATE dbo.DocumentTypes
+SET [Name] = N'Co-Tenant Affidavit',
+    [Description] = N'Required when the co-tenant is unemployed: signed affidavit confirming the co-tenant is unemployed and how they are supported.'
+WHERE [Key] = N'dt_co_tenant_affidavit';
+
+DECLARE @docs TABLE ([Key] nvarchar(100), [Name] nvarchar(200), [Description] nvarchar(400));
+INSERT @docs VALUES
+ (N'dt_co_tenant_id_copy', N'Co-Tenant Copy of ID / Passport', N'Certified copy of the co-tenant''s South African ID or passport. Required for every co-tenant.'),
+ (N'dt_co_tenant_proof_of_income', N'Co-Tenant Payslip / Proof of Income', N'Latest payslip or other proof of income for the co-tenant. Required when the co-tenant is employed.');
+
+DECLARE @key nvarchar(100), @name nvarchar(200), @desc nvarchar(400), @DocTypeId INT;
+DECLARE d CURSOR LOCAL FAST_FORWARD FOR SELECT [Key], [Name], [Description] FROM @docs;
+OPEN d;
+FETCH NEXT FROM d INTO @key, @name, @desc;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    SET @DocTypeId = (SELECT TOP 1 Id FROM dbo.DocumentTypes WHERE [Key] = @key);
+    IF @DocTypeId IS NULL
+    BEGIN
+        INSERT INTO dbo.DocumentTypes ([Name], [Description], [Key], DepartmentId, IsActive, IsDeleted, IsLocked,
+                                       CreatedBySystemUserId, CreatedDateTime, ModifiedBySystemUserId, ModifiedDateTime)
+        SELECT @name, @desc, @key, a.DepartmentId, 1, 0, 0, a.CreatedBySystemUserId, GETDATE(), a.CreatedBySystemUserId, GETDATE()
+        FROM (SELECT 1 AS x) z LEFT JOIN dbo.DocumentTypes a ON a.Id = @AffidavitTypeId;
+        SET @DocTypeId = SCOPE_IDENTITY();
+        PRINT 'Added DocumentType ' + @key;
+    END
+    ELSE
+    BEGIN
+        UPDATE dbo.DocumentTypes SET IsActive = 1, IsDeleted = 0, [Name] = @name, [Description] = @desc WHERE Id = @DocTypeId;
+        PRINT 'Exists DocumentType ' + @key;
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.DocumentCheckLists WHERE DocumentTypeId = @DocTypeId AND ReferenceTypeId = @RefTypeId)
+    BEGIN
+        INSERT INTO dbo.DocumentCheckLists (DocumentTypeId, ApplicationId, ReferenceTypeId, DepartmentId, IsActive, IsDeleted, IsLocked,
+                                            CreatedBySystemUserId, CreatedDateTime, ModifiedBySystemUserId, ModifiedDateTime)
+        VALUES (@DocTypeId, @AppId, @RefTypeId, @DeptId, 1, 0, 0, @UserId, GETDATE(), @UserId, GETDATE());
+        PRINT 'Added DocumentCheckList row for ' + @key;
+    END
+    ELSE
+    BEGIN
+        UPDATE dbo.DocumentCheckLists SET IsActive = 1, IsDeleted = 0 WHERE DocumentTypeId = @DocTypeId AND ReferenceTypeId = @RefTypeId;
+        PRINT 'Exists DocumentCheckList row for ' + @key;
+    END
+    FETCH NEXT FROM d INTO @key, @name, @desc;
+END
+CLOSE d; DEALLOCATE d;
+
+COMMIT;
+
+/* Check: 3 co-tenant document rows and 5 new columns on each table */
+SELECT t.Id AS DocumentTypeId, t.[Key], t.[Name], c.Id AS CheckListId
+FROM dbo.DocumentTypes t
+LEFT JOIN dbo.DocumentCheckLists c ON c.DocumentTypeId = t.Id AND c.ReferenceTypeId = @RefTypeId
+WHERE t.[Key] IN (N'dt_co_tenant_id_copy', N'dt_co_tenant_proof_of_income', N'dt_co_tenant_affidavit');
+
+SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME IN (N'PropertyLeaseApplications', N'PropertyLeaseApplicationAudits')
+  AND COLUMN_NAME IN (N'SecAppIsWorking', N'SecAppRelationship', N'SecAppIdType', N'SecPresentEmployerContactNo', N'SecAppDeclarationAccepted', N'SecAppDeclarationDate')
+ORDER BY TABLE_NAME, COLUMN_NAME;
+INSERT #upgrade_ok VALUES (12);
+GO
+IF OBJECT_ID('tempdb..#upgrade_ok') IS NULL OR NOT EXISTS (SELECT 1 FROM #upgrade_ok WHERE n = 12)
+BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK;
+    RAISERROR('UPGRADE STOPPED in part "53-EHC-Co-Tenant-SDS015.sql" (batch 12). Read the error above, fix it, then run the whole file again (it is safe to re-run).', 16, 1) WITH NOWAIT;
     SET NOEXEC ON;
 END
 GO
@@ -75767,12 +75928,12 @@ FROM @expected e
 WHERE OBJECT_ID(QUOTENAME(e.SchemaName) + '.' + QUOTENAME(e.TableName), 'U') IS NOT NULL
   AND COL_LENGTH(QUOTENAME(e.SchemaName) + '.' + QUOTENAME(e.TableName), e.ColumnName) IS NULL
 ORDER BY 1, 2;
-INSERT #upgrade_ok VALUES (12);
+INSERT #upgrade_ok VALUES (13);
 GO
-IF OBJECT_ID('tempdb..#upgrade_ok') IS NULL OR NOT EXISTS (SELECT 1 FROM #upgrade_ok WHERE n = 12)
+IF OBJECT_ID('tempdb..#upgrade_ok') IS NULL OR NOT EXISTS (SELECT 1 FROM #upgrade_ok WHERE n = 13)
 BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK;
-    RAISERROR('UPGRADE STOPPED in part "90-Verify-Schema.sql" (batch 12). Read the error above, fix it, then run the whole file again (it is safe to re-run).', 16, 1) WITH NOWAIT;
+    RAISERROR('UPGRADE STOPPED in part "90-Verify-Schema.sql" (batch 13). Read the error above, fix it, then run the whole file again (it is safe to re-run).', 16, 1) WITH NOWAIT;
     SET NOEXEC ON;
 END
 GO
@@ -76800,12 +76961,12 @@ SELECT n.TableName, n.KeyValue FROM @need n JOIN dbo.[StatusTypes] x ON x.[Key] 
 UNION ALL
 SELECT n.TableName, n.KeyValue FROM @need n JOIN dbo.[TitleTypes] x ON x.[Key] = n.KeyValue WHERE n.TableName = N'TitleTypes' AND (x.IsActive = 0 OR x.IsDeleted = 1)
 ) m ORDER BY TableName, InactiveOrDeletedKey;
-INSERT #upgrade_ok VALUES (13);
+INSERT #upgrade_ok VALUES (14);
 GO
-IF OBJECT_ID('tempdb..#upgrade_ok') IS NULL OR NOT EXISTS (SELECT 1 FROM #upgrade_ok WHERE n = 13)
+IF OBJECT_ID('tempdb..#upgrade_ok') IS NULL OR NOT EXISTS (SELECT 1 FROM #upgrade_ok WHERE n = 14)
 BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK;
-    RAISERROR('UPGRADE STOPPED in part "30-Verify-MasterData.sql" (batch 13). Read the error above, fix it, then run the whole file again (it is safe to re-run).', 16, 1) WITH NOWAIT;
+    RAISERROR('UPGRADE STOPPED in part "30-Verify-MasterData.sql" (batch 14). Read the error above, fix it, then run the whole file again (it is safe to re-run).', 16, 1) WITH NOWAIT;
     SET NOEXEC ON;
 END
 GO

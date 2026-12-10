@@ -60,7 +60,7 @@ if (-not $SkipBackup) {
 }
 
 # 2-4. Upgrade
-foreach ($f in '10-Upgrade-Schema', '20-Upgrade-MasterData', '25-EHC-Gap-MasterData', '52-EHC-Co-Tenant') {
+foreach ($f in '10-Upgrade-Schema', '20-Upgrade-MasterData', '25-EHC-Gap-MasterData', '52-EHC-Co-Tenant', '53-EHC-Co-Tenant-SDS015') {
     Invoke-Sql $f @('-i', (Join-Path $here "$f.sql"), '-v', "DbName=$Database")
 }
 

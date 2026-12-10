@@ -555,32 +555,35 @@ input[type="checkbox"]:checked + .slider:before {
                     <input type="checkbox" value="Second Applicant?" name="PropertyLeaseApplicationy" id="ApplicantJointId" onclick="switchDiveSassa();" style="padding-left:30px;" />
                 </div>*@
 
-                                                        <div class="form-group">
-                                                            @Html.Label("SecondApplicantBool", "Co-Tenant?", htmlAttributes: new { @class = "control-label col-md-2" })
-                                                            <div class="col-md-2">
-                                                                @Html.CheckBox("SecondApplicantBool", new { @class = "form-control", @Name = "SecondApplicantBool", @style = "width:12px;", @Id = "ApplicantJointId", @onclick = "switchDiveSassa()" })
+                                                        @* UC03 step 12-14 (SDS v0.15): the system asks whether the application includes a co-tenant. Yes shows the co-tenant form, No skips it. *@
+                                                        <div class="form-group" id="divCoTenantPrompt">
+                                                            <label class="control-label col-md-4 require">Does this application include a Co-Tenant?</label>
+                                                            <div class="col-md-6">
+                                                                <label class="radio-inline"><input type="radio" name="SecondApplicantBool" id="ApplicantJointId" value="true" required="required" onclick="switchDiveSassa()" /> Yes</label>
+                                                                <label class="radio-inline"><input type="radio" name="SecondApplicantBool" id="ApplicantJointNo" value="false" onclick="switchDiveSassa()" /> No</label>
+                                                                @* Posts "false" when nothing is picked (e.g. company applicants); the chosen radio comes first, so it wins. *@
+                                                                <input type="hidden" name="SecondApplicantBool" value="false" />
                                                                 @Html.ValidationMessage("SecondApplicantBool", "", new { @class = "text-danger" })
                                                             </div>
                                                         </div>
                                                         <div id="ApplicantJointDiv" style="display:none;">
-                                                            @* Co-tenant working / not working (agreed with BA 2026-11-26). Not working = co-tenant affidavit required on the Document Upload step. *@
+                                                            @* UC03 step 15 (SDS v0.15): co-tenant employment status. Employed = source of income, employer and income
+                                                               fields + payslip / proof of income upload. Unemployed = no income fields, co-tenant affidavit upload. *@
                                                             <div class="form-group" id="divCoTenantWorking">
-                                                                <label class="control-label col-md-2 require">Is the Co-Tenant Working?</label>
+                                                                <label class="control-label col-md-2 require">Employment Status</label>
                                                                 <div class="col-md-6">
-                                                                    <label class="radio-inline"><input type="radio" name="PropertyLeaseApplication.SecAppIsWorking" id="CoTenantWorkingYes" value="true" required="required" onclick="switchCoTenantWorking()" /> Working</label>
-                                                                    <label class="radio-inline"><input type="radio" name="PropertyLeaseApplication.SecAppIsWorking" id="CoTenantWorkingNo" value="false" onclick="switchCoTenantWorking()" /> Not Working</label>
-                                                                    <div id="CoTenantAffidavitNote" class="text-danger" style="display:none; margin-top:6px;">
-                                                                        You will need to upload a signed affidavit for the co-tenant (confirming they are not working and how they are supported) on the Document Upload step.
-                                                                    </div>
+                                                                    <label class="radio-inline"><input type="radio" name="PropertyLeaseApplication.SecAppIsWorking" id="CoTenantWorkingYes" value="true" required="required" onclick="switchCoTenantWorking()" /> Employed</label>
+                                                                    <label class="radio-inline"><input type="radio" name="PropertyLeaseApplication.SecAppIsWorking" id="CoTenantWorkingNo" value="false" onclick="switchCoTenantWorking()" /> Unemployed</label>
+                                                                    <div id="CoTenantDocsNote" class="text-info" style="display:none; margin-top:6px;"></div>
                                                                 </div>
                                                             </div>
                                                             <div class="form-group" id="divNames" style="display:block">
-                                                                @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppFirstName, htmlAttributes: new { @class = "control-label col-md-2  require" })
+                                                                @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppFirstName, "Full Names", htmlAttributes: new { @class = "control-label col-md-2  require" })
                                                                 <div class="col-md-2">
                                                                     @Html.TextBoxFor(model => model.PropertyLeaseApplication.SecAppFirstName, new { @class = "form-control", @maxLength = 50, @required = "required", @Name = "PropertyLeaseApplication.SecAppFirstName", @Id = "ApplicantJoint_JointFirstName" })
                                                                     @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppFirstName, "", new { @class = "text-danger" })
                                                                 </div>
-                                                                @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppLastName, htmlAttributes: new { @class = "control-label col-md-2  require" })
+                                                                @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppLastName, "Surname", htmlAttributes: new { @class = "control-label col-md-2  require" })
                                                                 <div class="col-md-2">
                                                                     @Html.TextBoxFor(model => model.PropertyLeaseApplication.SecAppLastName, new { @class = "form-control", @maxLength = 50, @required = "required", @Name = "PropertyLeaseApplication.SecAppLastName", @Id = "ApplicantJoint_JointLastName" })
                                                                     @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppLastName, "", new { @class = "text-danger" })
@@ -600,16 +603,33 @@ input[type="checkbox"]:checked + .slider:before {
                                                                     </div>
                                                                 </div>
                                                                 <div class="form-group">
-                                                                    @Html.LabelFor(model => model.PropertyLeaseApplication.IdentificationTypeId, htmlAttributes: new { @class = "control-label col-md-2  require" })
+                                                                    <label class="control-label col-md-2 require">Identification Type</label>
                                                                     <div class="col-md-2">
-                                                                        @Html.DropDownList("IdentificationType", null, "-- Select Option --", htmlAttributes: new { @class = "form-control", @required = "required", @Name = "ApplicantJoint.IdentificationTypeId", @id = "PurchaserInformation_Nationality2", onchange = "IdentitificationTypesChange()" })
-                                                                        @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.IdentificationTypeId, "", new { @class = "text-danger" })
+                                                                        <select class="form-control" required="required" name="PropertyLeaseApplication.SecAppIdType" id="CoTenantIdType" onchange="switchCoTenantIdType()">
+                                                                            <option value="">-- Select Option --</option>
+                                                                            <option value="SA ID">South African ID</option>
+                                                                            <option value="Passport">Passport</option>
+                                                                        </select>
+                                                                    </div>
+                                                                    <label class="control-label col-md-2 require">Relationship to Main Applicant</label>
+                                                                    <div class="col-md-2">
+                                                                        <select class="form-control" required="required" name="PropertyLeaseApplication.SecAppRelationship" id="CoTenantRelationship">
+                                                                            <option value="">-- Select Option --</option>
+                                                                            <option>Spouse</option>
+                                                                            <option>Life Partner</option>
+                                                                            <option>Parent</option>
+                                                                            <option>Child</option>
+                                                                            <option>Sibling</option>
+                                                                            <option>Other Relative</option>
+                                                                            <option>Friend</option>
+                                                                            <option>Other</option>
+                                                                        </select>
                                                                     </div>
                                                                 </div>
                                                                 <div class="form-group" id="IdNoDiv2" style="display:none">
-                                                                    @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppIDNo, htmlAttributes: new { @class = "control-label col-md-2  require" })
+                                                                    <label class="control-label col-md-2 require" id="CoTenantIdLabel">ID Number</label>
                                                                     <div class="col-md-2">
-                                                                        @Html.EditorFor(model => model.PropertyLeaseApplication.SecAppIDNo, new { htmlAttributes = new { @class = "form-control", @required = "required", @onkeypress = "return isNumber(event)", @Name = "PropertyLeaseApplication.SecAppIDNo", @Id = "ApplicantJoint_IDNo", @maxlength = "13", @onfocusout = "ValidateRSAIDNo2(this.value)" } })
+                                                                        @Html.EditorFor(model => model.PropertyLeaseApplication.SecAppIDNo, new { htmlAttributes = new { @class = "form-control", @required = "required", @onkeypress = "return coTenantIdKey(event)", @Name = "PropertyLeaseApplication.SecAppIDNo", @Id = "ApplicantJoint_IDNo", @maxlength = "13", @onfocusout = "validateCoTenantId(this.value)" } })
                                                                         @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppIDNo, "", new { @class = "text-danger" })
                                                                     </div>
                                                                     @Html.HiddenFor(model => model.PropertyLeaseApplication.SecAppDOB, new { htmlAttributes = new { @class = "form-control", @style = "display:none;", @Name = "PropertyLeaseApplication.SecAppDOB", @Id = "ApplicantJoint_DOB" } })
@@ -905,9 +925,9 @@ input[type="checkbox"]:checked + .slider:before {
                                                     <br />
 
                                                     <div class="form-group">
-                                                        @Html.LabelFor(model => model.PropertyLeaseApplication.SecPresentEmployer, htmlAttributes: new { @class = "control-label col-md-2" })
+                                                        @Html.LabelFor(model => model.PropertyLeaseApplication.SecPresentEmployer, "Employer Name", htmlAttributes: new { @class = "control-label col-md-2 require" })
                                                         <div class="col-md-2">
-                                                            @Html.Editor("SecPresentEmployer", new { htmlAttributes = new { @class = "form-control", @Name = "PropertyLeaseApplication.SecPresentEmployer" } })
+                                                            @Html.Editor("SecPresentEmployer", new { htmlAttributes = new { @class = "form-control", @required = "required", @Name = "PropertyLeaseApplication.SecPresentEmployer", @Id = "SecPresentEmployer" } })
                                                             @Html.ValidationMessage("SecPresentEmployer", "", new { @class = "text-danger" })
                                                         </div>
 
@@ -916,8 +936,13 @@ input[type="checkbox"]:checked + .slider:before {
                                                             @Html.Editor("SecPresentEmployerAddress", new { htmlAttributes = new { @class = "form-control", @Name = "PropertyLeaseApplication.SecPresentEmployerAddress" } })
                                                             @Html.ValidationMessage("SecPresentEmployerAddress", "", new { @class = "text-danger" })
                                                         </div>
-
-                                                        @Html.LabelFor(model => model.PropertyLeaseApplication.SecPresentEmployerPeriodWorking, htmlAttributes: new { @class = "control-label col-md-2" })
+                                                        <label class="control-label col-md-2 require">Employer Contact Number</label>
+                                                        <div class="col-md-2">
+                                                            <input type="text" class="form-control" required="required" name="PropertyLeaseApplication.SecPresentEmployerContactNo" id="SecPresentEmployerContactNo" maxlength="10" minlength="10" onkeypress="return isNumber(event)" />
+                                                        </div>
+                                                    </div>
+                                                    <div class="form-group">
+                                                        @Html.LabelFor(model => model.PropertyLeaseApplication.SecPresentEmployerPeriodWorking, "Period Working", htmlAttributes: new { @class = "control-label col-md-2" })
                                                         <div class="col-md-2 ">
                                                             @Html.EditorFor(model => model.PropertyLeaseApplication.SecPresentEmployerPeriodWorking, new { htmlAttributes = new { @class = "form-control", @Name = "PropertyLeaseApplication.SecPresentEmployerPeriodWorking" } })
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecPresentEmployerPeriodWorking, "", new { @class = "text-danger" })
@@ -929,14 +954,13 @@ input[type="checkbox"]:checked + .slider:before {
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecPresentEmployerOccupation, "", new { @class = "text-danger" })
                                                         </div>
                                                     </div>
-                                                    </div>
 
 
                                                     <div class="form-group">
 
                                                         @*@Html.ValidationSummary(true, "", new { @class = "text-danger" })*@
                                                         <div class="form-group">
-                                                            @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppIncomeSourceId, "Income Source", htmlAttributes: new { @class = "control-label col-md-2  require" })
+                                                            @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppIncomeSourceId, "Source of Income", htmlAttributes: new { @class = "control-label col-md-2  require" })
                                                             <div class="col-md-3 ">
                                                                 @Html.DropDownListFor(model => model.PropertyLeaseApplication.SecAppIncomeSourceId, (SelectList)ViewBag.Option, "--Select Option--", htmlAttributes: new { @required = "required", @class = "form-control col-md-3", onchange = "switchDiveSassa()", @Name = "PropertyLeaseApplication.SecAppIncomeSourceId", @id = "IncomeSource2" })
                                                                 @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppIncomeSourceId, "", new { @class = "text-danger" })
@@ -964,13 +988,59 @@ input[type="checkbox"]:checked + .slider:before {
                                                             @Html.EditorFor(model => model.PropertyLeaseApplication.SecAppNetIncome, new { htmlAttributes = new { @class = "form-control", @onkeyup = "GetTolatlIncome()", @required = "required", @Id = "PropertyLeaseApplication.SecAppNetIncome", @Name = "PropertyLeaseApplication.SecAppNetIncome", @onkeypress = "return isNumber(event)" } })
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppNetIncome, "", new { @class = "text-danger" })
                                                         </div>
+                                                    </div>
+                                                    </div>
+                                                    @* end divSecEmployer (employed co-tenant only) *@
 
-                                                        @Html.LabelFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, htmlAttributes: new { @class = "control-label col-md-2  require" })
+                                                    <div class="form-group">
+                                                        @Html.LabelFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, "Total Combined Net Income", htmlAttributes: new { @class = "control-label col-md-2" })
                                                         <div class="col-md-2">
                                                             @Html.EditorFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, new { htmlAttributes = new { @class = "form-control", @Name = "PropertyLeaseApplication.TotalCombinedIncome", @Id = "Total_Combined_Income2", @onkeypress = "return isNumber(event)", @readonly = "readonly" } })
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, "", new { @class = "text-danger" })
                                                         </div>
+                                                        <div class="col-md-6" style="padding-top:7px;"><small class="text-muted">Main applicant net income + co-tenant net income, worked out by the system.</small></div>
+                                                    </div>
 
+                                                    @* UC03 (SDS v0.15): main applicant declaration for submitting documents on behalf of the co-tenant. *@
+                                                    <div id="divCoTenantDeclaration">
+                                                        <div class="panel-group" style="margin-bottom: -1px;">
+                                                            <div class="panel panel-default">
+                                                                <div class="panel-heading">
+                                                                    <h4 class="panel-title" align="center">Main Applicant Declaration for Submitting Documents on Behalf of Co-Tenant</h4>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <div class="form-group padding-content" style="margin-top:10px;">
+                                                            <div class="col-md-12">
+                                                                <p>
+                                                                    I, <b><span class="ct-decl-main-name">______________________</span></b>, ID/Passport Number <b><span class="ct-decl-main-id">______________________</span></b>,
+                                                                    being the main applicant for residential rental accommodation, declare that:
+                                                                </p>
+                                                                <ol>
+                                                                    <li>I am submitting personal information and documents belonging to co-tenant: Full Name <b><span class="ct-decl-co-name">______________________</span></b>; ID/Passport Number <b><span class="ct-decl-co-id">______________________</span></b>.</li>
+                                                                    <li>The co-tenant has authorised me to provide their information and documents for this residential rental application.</li>
+                                                                    <li>The information and documents are accurate and have not knowingly been altered or misrepresented.</li>
+                                                                    <li>I acknowledge processing by the responsible municipality or housing entity for application administration, eligibility verification, affordability assessment and related lawful purposes.</li>
+                                                                    <li>I undertake not to submit information obtained without appropriate authority.</li>
+                                                                    <li>I understand the municipality or housing entity may contact the co-tenant directly to verify information and authorisation.</li>
+                                                                </ol>
+                                                                <p>Date: <b>@DateTime.Now.ToString("yyyy-MM-dd")</b></p>
+                                                            </div>
+                                                        </div>
+                                                        <div class="form-group padding-content">
+                                                            <div class="col-md-2">
+                                                                <label class="switch">
+                                                                    <input type="checkbox" name="PropertyLeaseApplication.SecAppDeclarationAccepted" id="CoTenantDeclaration" value="true" required="required"
+                                                                           data-msg-required="Please accept the co-tenant declaration." title="Switch this on to accept the co-tenant declaration." />
+                                                                    <div class="slider round"></div>
+                                                                </label>
+                                                            </div>
+                                                            <div class="col-md-8">
+                                                                <label for="CoTenantDeclaration" class="control-label" style="font-weight:normal;">
+                                                                    I accept the co-tenant declaration above<b style="color:red;">*</b>
+                                                                </label>
+                                                            </div>
+                                                        </div>
                                                     </div>
 
 
@@ -2433,7 +2503,7 @@ input[type="checkbox"]:checked + .slider:before {
 @if (TempData["BR01Message"] != null)
 {
     <script type="text/javascript">
-        $(function () { swal({ title: "Application not allowed", text: @Html.Raw(Json.Encode(TempData["BR01Message"].ToString())), type: "warning" }); });
+        $(function () { swal({ title: @Html.Raw(Json.Encode((TempData["BR01Title"] ?? "Application not allowed").ToString())), text: @Html.Raw(Json.Encode(TempData["BR01Message"].ToString())), type: "warning" }); });
     </script>
 }
 
@@ -2581,6 +2651,11 @@ input[type="checkbox"]:checked + .slider:before {
                 return false;
             }
             if (IdentityNumber() === false) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                return false;
+            }
+            if (coTenantReady() === false) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 return false;
@@ -2999,13 +3074,21 @@ input[type="checkbox"]:checked + .slider:before {
         form.children("div").steps({
 
             onFinish: function () {
+                if (typeof coTenantReady === 'function' && coTenantReady() === false) { return; }
+                // Double-submit guard: the form posts once; a second click while it is posting does nothing.
+                if (window.__captureSubmitting) { return; }
+                var captureForm = $("#clientInfo-form");
+                if (captureForm.data('validator') && !captureForm.valid()) { return; }
                 var Purchaser = document.getElementById("PurchaserInformation_PurchaseType").value;
 
                 if (Purchaser != '' && Purchaser != null) {
-
+                    window.__captureSubmitting = true;
+                    $('button[data-direction="finish"]').prop('disabled', true).text('Submitting...');
                     $("#clientInfo-form").submit();
                 }
                 else if ($("#NaturalPersontbl tr").length > 1) {
+                    window.__captureSubmitting = true;
+                    $('button[data-direction="finish"]').prop('disabled', true).text('Submitting...');
                     $("#clientInfo-form").submit();
                 }
                 else {
@@ -4285,6 +4368,9 @@ input[type="checkbox"]:checked + .slider:before {
                 $('ApplicantJoint_JointFirstName').val('');
                 $('ApplicantJoint_JointEmail').val('');
                 $('ApplicantJoint_JointCellNo').val('');
+                $('#CoTenantIdType, #CoTenantRelationship, #ApplicantJoint_IDNo, #SecPresentEmployerContactNo').val('');
+                $('#IdNoDiv2').hide();
+                $('#CoTenantDeclaration').prop('checked', false);
                 jQuery('#divSecApplicantMonthlyIncome').css("display", "none");
                 jQuery('#divSecMonthlyExpenses').css("display", "none");
                 jQuery('#divSecMonthlyExpensesVehicle').css("display", "none");
@@ -4318,21 +4404,121 @@ input[type="checkbox"]:checked + .slider:before {
 
         }
 
-        // Co-tenant working / not working (BA 2026-11-26)
+        // UC03 (SDS v0.15): co-tenant employment status. Employed = source of income, employer and income fields;
+        // Unemployed = no income fields (co-tenant affidavit on the Document Upload step).
         function switchCoTenantWorking() {
             var hasCoTenant = $('#ApplicantJointId').is(':checked');
-            var notWorking = $('#CoTenantWorkingNo').is(':checked');
-            if (hasCoTenant && notWorking) {
+            var employed = $('#CoTenantWorkingYes').is(':checked');
+            var unemployed = $('#CoTenantWorkingNo').is(':checked');
+            if (hasCoTenant && unemployed) {
                 $('#divSecEmployer').hide();
-                $('#divSecEmployer').find('input[type=text], input:not([type])').val('');
-                $('#CoTenantAffidavitNote').show();
+                $('#divSecEmployer').find('input[type=text], input[type=number], input:not([type])').val('');
+                $('#IncomeSource2').val('');
+                $('#divSassa2').hide();
+                GetTolatlIncome();
             } else {
                 $('#divSecEmployer').show();
-                $('#CoTenantAffidavitNote').hide();
+            }
+            var note = $('#CoTenantDocsNote');
+            if (hasCoTenant && (employed || unemployed)) {
+                note.html('On the Document Upload step you will need the co-tenant\'s <b>copy of ID</b> and '
+                    + (employed ? '<b>payslip or proof of income</b>.' : 'signed <b>affidavit</b> (confirming they are unemployed and how they are supported).'));
+                note.show();
+            } else {
+                note.hide();
             }
             if (!hasCoTenant) {
                 $('input[name="PropertyLeaseApplication.SecAppIsWorking"]').prop('checked', false);
             }
+        }
+
+        // Co-tenant SA ID / passport
+        function switchCoTenantIdType() {
+            var type = $('#CoTenantIdType').val();
+            var input = $('#ApplicantJoint_IDNo');
+            if (type == 'Passport') {
+                $('#CoTenantIdLabel').text('Passport Number');
+                input.attr('maxlength', '20');
+                $('#IdNoDiv2').show();
+            } else if (type == 'SA ID') {
+                $('#CoTenantIdLabel').text('ID Number');
+                input.attr('maxlength', '13');
+                input.val(input.val().replace(/[^0-9]/g, '').substring(0, 13));
+                $('#IdNoDiv2').show();
+            } else {
+                $('#IdNoDiv2').hide();
+            }
+            updateCoTenantDeclaration();
+        }
+
+        function coTenantIdKey(evt) {
+            if ($('#CoTenantIdType').val() == 'Passport') {
+                var ch = String.fromCharCode(evt.which || evt.keyCode);
+                return /[A-Za-z0-9]/.test(ch);
+            }
+            return isNumber(evt);
+        }
+
+        // Returns false (and tells the applicant) when the co-tenant ID / passport is not valid.
+        function validateCoTenantId(value) {
+            value = (value || '').trim();
+            if (value == '') return true; // "required" handles the empty case
+            var mainId = ($('#IdentityNumber').val() || '').trim();
+            if (mainId != '' && value.toUpperCase() == mainId.toUpperCase()) {
+                swal("Error!", "The co-tenant's ID/Passport Number cannot be the same as the main applicant's.", "warning");
+                return false;
+            }
+            if ($('#CoTenantIdType').val() == 'Passport') {
+                if (!/^[A-Za-z0-9]{6,20}$/.test(value)) {
+                    swal("Error!", "Please enter a valid passport number (6 to 20 letters or digits).", "warning");
+                    return false;
+                }
+                updateCoTenantDeclaration();
+                return true;
+            }
+            var ok = ValidateRSAIDNo2(value);
+            updateCoTenantDeclaration();
+            return ok !== false;
+        }
+
+        // Fills the names / ID numbers into the co-tenant declaration text.
+        function updateCoTenantDeclaration() {
+            var blank = '______________________';
+            var mainName = (($('#PurchaserInformation_FirstName').val() || $('#Name').val() || '') + ' ' + ($('#PurchaserInformation_LastName').val() || $('#LastName').val() || '')).trim();
+            var mainId = ($('#IdentityNumber').val() || '').trim();
+            var coName = (($('#ApplicantJoint_JointFirstName').val() || '') + ' ' + ($('#ApplicantJoint_JointLastName').val() || '')).trim();
+            var coId = ($('#ApplicantJoint_IDNo').val() || '').trim();
+            $('.ct-decl-main-name').text(mainName || blank);
+            $('.ct-decl-main-id').text(mainId || blank);
+            $('.ct-decl-co-name').text(coName || blank);
+            $('.ct-decl-co-id').text(coId || blank);
+        }
+        $(document).on('input change', '#IdentityNumber, #ApplicantJoint_JointFirstName, #ApplicantJoint_JointLastName, #ApplicantJoint_IDNo', updateCoTenantDeclaration);
+        $(function () { updateCoTenantDeclaration(); });
+
+        // Co-tenant checks that the wizard's validator cannot do (hidden switch, ID rules). Returns false and explains.
+        function coTenantReady() {
+            if (!$('#ApplicantJointId').is(':checked')) return true;
+            if (!$('#CoTenantIdType').val()) {
+                swal("Co-Tenant", "Please select the co-tenant's identification type.", "warning");
+                return false;
+            }
+            if (!validateCoTenantId($('#ApplicantJoint_IDNo').val())) return false;
+            if ($('#CoTenantWorkingYes').is(':checked')) {
+                var empNo = ($('#SecPresentEmployerContactNo').val() || '').trim();
+                if (!/^0[0-9]{9}$/.test(empNo)) {
+                    swal("Co-Tenant", "Please enter a valid 10 digit employer contact number (starting with 0).", "warning");
+                    return false;
+                }
+            }
+            if (!$('#CoTenantDeclaration').is(':checked')) {
+                swal("Co-Tenant declaration required",
+                     "Please read the main applicant declaration for the co-tenant, then switch on 'I accept the co-tenant declaration above'.",
+                     "warning");
+                document.getElementById('CoTenantDeclaration').closest('.form-group').scrollIntoView({ block: 'center' });
+                return false;
+            }
+            return true;
         }
 
         function switchDivsPurchaserInfo() {
@@ -4467,7 +4653,6 @@ input[type="checkbox"]:checked + .slider:before {
     debugger
     function IdentitificationTypesChange() {
         var Nationality = document.getElementById("PurchaserInformation_Nationality").value;
-        var Nationality2 = document.getElementById("PurchaserInformation_Nationality2").value;
 
 
         if (Nationality == 3) {
@@ -4490,26 +4675,7 @@ input[type="checkbox"]:checked + .slider:before {
             jQuery('#PassportDiv').css("display", "none")
             jQuery('#PassportDatediv').css("display", "none")
         }
-        if (Nationality2 == 3) {
-            jQuery('#PassportDiv').css("display", "block")
-            jQuery('#IdNoDiv2').css("display", "none")
-            jQuery('#PassportDiv').css("display", "block")
-            jQuery('#PassportDatediv').css("display", "block")
-            jQuery('#IdNoDiv2').css("display", "none")
-            jQuery('#IDDatedivdiv').css("display", "none")
-        }
-        else if (Nationality2 == 1) {
-            jQuery('#IdNoDiv2').css("display", "block")
-            jQuery('#IDDatedivdiv').css("display", "block")
-            jQuery('#PassportDiv').css("display", "none")
-            jQuery('#PassportDatediv').css("display", "none")
-        }
-        else {
-            jQuery('#IdNoDiv2').css("display", "none")
-            jQuery('#PassportDiv').css("display", "none")
-            jQuery('#PassportDiv').css("display", "none")
-            jQuery('#PassportDatediv').css("display", "none")
-        }
+        // Co-tenant ID type now has its own control (switchCoTenantIdType).
     }
     function AddElectricity() {
 

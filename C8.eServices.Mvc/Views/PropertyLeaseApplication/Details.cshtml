@@ -1214,18 +1214,32 @@
                                                         <hr />
                                                         <br />
                                                         <div class="form-group">
-                                                            <label class="control-label col-md-2">Co-Tenant Working?</label>
+                                                            <label class="control-label col-md-2">Employment Status</label>
                                                             <div class="col-md-3">
-                                                                <input type="text" class="form-control" readonly="readonly" value="@(Model.PropertyLeaseApplication.SecAppIsWorking == true ? "Working" : Model.PropertyLeaseApplication.SecAppIsWorking == false ? "Not working (affidavit required)" : "Not captured")" />
+                                                                <input type="text" class="form-control" readonly="readonly" value="@(Model.PropertyLeaseApplication.SecAppIsWorking == true ? "Employed" : Model.PropertyLeaseApplication.SecAppIsWorking == false ? "Unemployed (affidavit required)" : "Not captured")" />
+                                                            </div>
+                                                            <label class="control-label col-md-2">Relationship to Main Applicant</label>
+                                                            <div class="col-md-3">
+                                                                <input type="text" class="form-control" readonly="readonly" value="@(Model.PropertyLeaseApplication.SecAppRelationship ?? "Not captured")" />
                                                             </div>
                                                         </div>
                                                         <div class="form-group">
-                                                            @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppFirstName, "Fist Name", htmlAttributes: new { @class = "control-label col-md-2" })
+                                                            <label class="control-label col-md-2">Identification Type</label>
+                                                            <div class="col-md-3">
+                                                                <input type="text" class="form-control" readonly="readonly" value="@(Model.PropertyLeaseApplication.SecAppIdType ?? "SA ID")" />
+                                                            </div>
+                                                            <label class="control-label col-md-2">Co-Tenant Declaration</label>
+                                                            <div class="col-md-3">
+                                                                <input type="text" class="form-control" readonly="readonly" value="@(Model.PropertyLeaseApplication.SecAppDeclarationAccepted == true ? "Accepted" + (Model.PropertyLeaseApplication.SecAppDeclarationDate.HasValue ? " " + Model.PropertyLeaseApplication.SecAppDeclarationDate.Value.ToString("yyyy-MM-dd HH:mm") : "") : "Not accepted")" />
+                                                            </div>
+                                                        </div>
+                                                        <div class="form-group">
+                                                            @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppFirstName, "Full Names", htmlAttributes: new { @class = "control-label col-md-2" })
                                                             <div class="col-md-3">
                                                                 @Html.EditorFor(model => model.PropertyLeaseApplication.SecAppFirstName, new { htmlAttributes = new { @class = "form-control", @readonly = "readonly" } })
                                                                 @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppFirstName, "", new { @class = "text-danger" })
                                                             </div>
-                                                            @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppIDNo, "ID No. of Co-Tenant", htmlAttributes: new { @class = "control-label col-md-2" })
+                                                            @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppIDNo, "ID/Passport No. of Co-Tenant", htmlAttributes: new { @class = "control-label col-md-2" })
                                                             <div class="col-md-3">
                                                                 @Html.EditorFor(model => model.PropertyLeaseApplication.SecAppIDNo, new { htmlAttributes = new { @class = "form-control", @readonly = "readonly" } })
                                                                 @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppIDNo, "", new { @class = "text-danger" })
@@ -1304,6 +1318,14 @@
                                                             @Html.EditorFor(model => model.PropertyLeaseApplication.SecAppIncomeSource.SourceOfIncome, new { htmlAttributes = new { @class = "form-control", @readonly = "readonly" } })
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppIncomeSource.SourceOfIncome, "", new { @class = "text-danger" })
                                                         </div>
+                                                        <label class="control-label col-md-2">Employer Name</label>
+                                                        <div class="col-md-2">
+                                                            <input type="text" class="form-control" readonly="readonly" value="@Model.PropertyLeaseApplication.SecPresentEmployer" />
+                                                        </div>
+                                                        <label class="control-label col-md-2">Employer Contact Number</label>
+                                                        <div class="col-md-2">
+                                                            <input type="text" class="form-control" readonly="readonly" value="@Model.PropertyLeaseApplication.SecPresentEmployerContactNo" />
+                                                        </div>
                                                     </div>
                                                     <div class="form-group">
                                                         @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppGrossIncome, htmlAttributes: new { @class = "control-label col-md-2" })
@@ -1316,7 +1338,7 @@
                                                             @Html.EditorFor(model => model.PropertyLeaseApplication.SecAppNetIncome, new { htmlAttributes = new { @class = "form-control", @readonly = "readonly" } })
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppNetIncome, "", new { @class = "text-danger" })
                                                         </div>
-                                                        @Html.LabelFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, htmlAttributes: new { @class = "control-label col-md-2" })
+                                                        @Html.LabelFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, "Total Combined Net Income", htmlAttributes: new { @class = "control-label col-md-2" })
                                                         <div class="col-md-2">
                                                             @Html.EditorFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, new { htmlAttributes = new { @class = "form-control", @readonly = "readonly" } })
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, "", new { @class = "text-danger" })

@@ -129,6 +129,9 @@ namespace C8.eServices.Mvc.Keys
         public const string Affidavit = "dt_affidavit_document";
         // Co-tenant affidavit / supporting document (agreed with BA 2026-11-26). Required when the co-tenant is not working.
         public const string CoTenantAffidavit = "dt_co_tenant_affidavit";
+        // UC03 (SDS v0.15): co-tenant copy of ID (always required) and payslip / proof of income (required when employed).
+        public const string CoTenantIdCopy = "dt_co_tenant_id_copy";
+        public const string CoTenantProofOfIncome = "dt_co_tenant_proof_of_income";
         public const string ProofOfAddress = "dt_proof_of_address";
         public const string DebitOrder = "dt_debit_order";
 
