@@ -10935,6 +10935,82 @@ Activating your billing account and debit order mandate is required before occup
 
         #endregion
 
+        /// <summary>
+        /// UC03 (SDS v0.15) co-tenant rules, applied on submit. Returns a message for the applicant when the
+        /// co-tenant part is not complete, otherwise null. Clears co-tenant fields that do not apply and works out
+        /// Total Combined Net Income (main applicant net income + co-tenant net income).
+        /// </summary>
+        internal static string ApplyCoTenantRules(PropertyLeaseApplication pla)
+        {
+            if (pla == null) return null;
+            if (!pla.SecondApplicant)
+            {
+                pla.SecAppIsWorking = null;
+                pla.SecAppRelationship = null;
+                pla.SecAppIdType = null;
+                pla.SecPresentEmployerContactNo = null;
+                pla.SecAppDeclarationAccepted = null;
+                pla.SecAppDeclarationDate = null;
+                pla.SecAppNetIncome = null;
+                pla.SecAppGrossIncome = null;
+                pla.TotalCombinedIncome = pla.NetIncome;
+                return null;
+            }
+
+            var missing = new List<string>();
+            if (string.IsNullOrWhiteSpace(pla.SecAppFirstName)) missing.Add("Full Names");
+            if (string.IsNullOrWhiteSpace(pla.SecAppLastName)) missing.Add("Surname");
+            if (string.IsNullOrWhiteSpace(pla.SecAppIDNo)) missing.Add("ID/Passport Number");
+            if (string.IsNullOrWhiteSpace(pla.SecAppRelationship)) missing.Add("Relationship to Main Applicant");
+            if (pla.SecAppIsWorking == null) missing.Add("Employment Status");
+            if (pla.SecAppIsWorking == true)
+            {
+                if (pla.SecAppIncomeSourceId == null) missing.Add("Source of Income");
+                if (string.IsNullOrWhiteSpace(pla.SecPresentEmployer)) missing.Add("Employer Name");
+                if (string.IsNullOrWhiteSpace(pla.SecPresentEmployerContactNo)) missing.Add("Employer Contact Number");
+                if (pla.SecAppGrossIncome == null) missing.Add("Gross Income");
+                if (pla.SecAppNetIncome == null) missing.Add("Net Income");
+            }
+            if (pla.SecAppDeclarationAccepted != true) missing.Add("Co-Tenant Declaration");
+            if (missing.Count > 0)
+            {
+                return "Please complete the co-tenant details: " + string.Join(", ", missing) + ".";
+            }
+
+            var coId = pla.SecAppIDNo.Trim();
+            if (!string.IsNullOrWhiteSpace(pla.IDNo) && string.Equals(coId, pla.IDNo.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return "The co-tenant's ID/Passport Number cannot be the same as the main applicant's.";
+            }
+            if (pla.SecAppIdType != "Passport")
+            {
+                pla.SecAppIdType = "SA ID";
+                if (coId.Length != 13 || !coId.All(char.IsDigit))
+                {
+                    return "Please enter a valid 13 digit South African ID number for the co-tenant.";
+                }
+            }
+            pla.SecAppIDNo = coId;
+
+            if (pla.SecAppIsWorking == false)
+            {
+                // Unemployed co-tenant: no income or employer details (affidavit is uploaded instead).
+                pla.SecAppIncomeSourceId = null;
+                pla.SecAppSassaNumber = null;
+                pla.SecPresentEmployer = null;
+                pla.SecPresentEmployerAddress = null;
+                pla.SecPresentEmployerPeriodWorking = null;
+                pla.SecPresentEmployerOccupation = null;
+                pla.SecPresentEmployerContactNo = null;
+                pla.SecAppGrossIncome = 0;
+                pla.SecAppNetIncome = 0;
+            }
+
+            pla.SecAppDeclarationDate = DateTime.Now;
+            pla.TotalCombinedIncome = (pla.NetIncome ?? 0) + (pla.SecAppNetIncome ?? 0);
+            return null;
+        }
+
         #region Capture
         [HttpPost]
         public ActionResult Capture(CaptureViewModel capture, string TransferInformationSellingPrice, bool? ApplicantJointId, bool SecondApplicantBool, string ParkingRequired)
@@ -10977,8 +11053,14 @@ Activating your billing account and debit order mandate is required before occup
                         return RedirectToAction("Capture");
                     }
                     var result = SecondApplicantBool == true ? PLA.SecondApplicant = true : PLA.SecondApplicant = false;
-                    // Co-tenant working / not working only applies when there is a co-tenant.
-                    if (!PLA.SecondApplicant) PLA.SecAppIsWorking = null;
+                    // Co-tenant (UC03, SDS v0.15): server-side checks and clean-up of the co-tenant fields.
+                    var coTenantError = ApplyCoTenantRules(PLA);
+                    if (coTenantError != null)
+                    {
+                        TempData["BR01Title"] = "Co-Tenant details incomplete";
+                        TempData["BR01Message"] = coTenantError;
+                        return RedirectToAction("Capture");
+                    }
                     ////PLA.BType = (int)capture.PropertyLeaseApplication.BType;
                     ////PLA.BUsage = (int)capture.PropertyLeaseApplication.BUsage;
                     int limiter = 0;

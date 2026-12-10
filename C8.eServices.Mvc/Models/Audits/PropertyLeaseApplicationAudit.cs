@@ -560,5 +560,26 @@ namespace C8.eServices.Mvc.Models.Audits
         // true = Working, false = Not working (co-tenant affidavit must be uploaded), null = no co-tenant / not answered.
         [Display(Name = "Co-Tenant Working?")]
         public bool? SecAppIsWorking { get; set; }
+
+        // UC03 (SDS v0.15, 26 Nov 2026): extra co-tenant details.
+        [Display(Name = "Relationship to Main Applicant")]
+        [StringLength(50)]
+        public string SecAppRelationship { get; set; }
+
+        // "SA ID" or "Passport"
+        [Display(Name = "Co-Tenant ID Type")]
+        [StringLength(20)]
+        public string SecAppIdType { get; set; }
+
+        [Display(Name = "Employer Contact Number")]
+        [StringLength(20)]
+        public string SecPresentEmployerContactNo { get; set; }
+
+        // Main applicant declaration for submitting documents on behalf of the co-tenant.
+        [Display(Name = "Co-Tenant Declaration Accepted")]
+        public bool? SecAppDeclarationAccepted { get; set; }
+
+        [Display(Name = "Co-Tenant Declaration Date")]
+        public DateTime? SecAppDeclarationDate { get; set; }
     }
 }
