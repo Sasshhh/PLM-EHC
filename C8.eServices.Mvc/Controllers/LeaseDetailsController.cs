@@ -4654,50 +4654,91 @@ namespace C8.eServices.Mvc.Controllers
                 return RedirectToAction("ManageTenant", new { q = new C8.eServices.Mvc.Helpers.AesCrypto().Encrypt("refNo=" + property.LeaseDetailsId.ToString()) });
         }
 
+        // UC019A Capture Occupant Details. Validates on the server and never fails silently:
+        // every outcome goes back to ManageTenant with a message in the result pop-up.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public ActionResult AddOccupant(TenantViewModel tenant)
         {
             eServicesDbContext context = new eServicesDbContext();
-            PropertyResident prp = new PropertyResident();
-            var lease = context.LeaseDetails.Where(x => x.Id == tenant.Lease.Id).ToList().FirstOrDefault();
-            prp = tenant.PropertyResident;
-           
+            int? leaseId = (tenant != null && tenant.Lease != null) ? (int?)tenant.Lease.Id : null;
+            var lease = leaseId.HasValue ? context.LeaseDetails.FirstOrDefault(x => x.Id == leaseId.Value) : null;
+            if (lease == null || tenant.PropertyResident == null)
+            {
+                Session["AddOccupantsSession"] = "The occupant was not saved: the lease could not be found. Please open the lease again and retry.";
+                return leaseId.HasValue
+                    ? RedirectToAction("ManageTenant", new { q = new C8.eServices.Mvc.Helpers.AesCrypto().Encrypt("refNo=" + leaseId.Value) })
+                    : RedirectToAction("Index");
+            }
+            Func<ActionResult> back = () => RedirectToAction("ManageTenant", new { q = new C8.eServices.Mvc.Helpers.AesCrypto().Encrypt("refNo=" + lease.Id.ToString()) });
+
+            var input = tenant.PropertyResident;
+            string firstNames = (input.FirstNames ?? "").Trim();
+            string lastName = (input.LastName ?? "").Trim();
+            string idNo = (input.IDNo ?? "").Trim();
+
+            var errors = new List<string>();
+            if (firstNames.Length == 0) errors.Add("First Name is required.");
+            if (lastName.Length == 0) errors.Add("Surname is required.");
+            if (idNo.Length == 0) errors.Add("ID Number is required.");
+            else if (idNo.Length != 13 || !idNo.All(char.IsDigit)) errors.Add("ID Number must be 13 digits.");
+            else
+            {
+                int activeId = context.Status.First(x => x.Key == StatusKeys.ActiveOccupant).Id;
+                bool duplicate = context.PropertyResidents.Any(x => x.IDNo == idNo && x.StatusId == activeId
+                                     && (x.LeaseDetailsId == lease.Id || x.RenewalLeaseId == lease.Id));
+                if (duplicate) errors.Add("An active occupant with this ID Number is already listed on this lease.");
+                var app = context.PropertyLeaseApplications.FirstOrDefault(a => a.Id == lease.PropertyLeaseApplicationId);
+                if (app != null && (idNo == (app.IDNo ?? "").Trim() || idNo == (app.SecAppIDNo ?? "").Trim()))
+                    errors.Add("This ID Number belongs to the tenant or co-tenant on the lease; only other occupants are captured here.");
+            }
+            if (errors.Count > 0)
+            {
+                Session["AddOccupantsSession"] = "The occupant was not saved:<br/>" + string.Join("<br/>", errors.Select(e => HttpUtility.HtmlEncode(e)));
+                return back();
+            }
+
             try
             {
-                var AppSettings = context.AppSettings;
-                var TenantSequenceCounter = AppSettings.FirstOrDefault(o => o.Key == AppSettingKeys.TenantSequenceCounter);
-
-                prp.FirstNames = tenant.PropertyResident.FirstNames;
-                prp.LastName = tenant.PropertyResident.LastName;
-                prp.IDNo = tenant.PropertyResident.IDNo;
-                prp.FirstNames = tenant.PropertyResident.FirstNames;
-
-                prp.PropertyLeaseApplicationId = lease.PropertyLeaseApplicationId;
-                prp.LeaseDetailsId = lease.Id;
-                prp.StatusId = context.Status.FirstOrDefault(x => x.Key == StatusKeys.ActiveOccupant).Id;
-                prp.OccupantReferenceNo = "LE" + lease.Id + DateTime.Now.ToString("ddMMyy") + prp.Id+ TenantSequenceCounter.Value;
-
-                if (TenantSequenceCounter.ModifiedDateTime.Value.Date == DateTime.Now.Date)
+                Initialise();
+                var TenantSequenceCounter = context.AppSettings.FirstOrDefault(o => o.Key == AppSettingKeys.TenantSequenceCounter);
+                int counter = 1;
+                if (TenantSequenceCounter != null)
                 {
-                    TenantSequenceCounter.Value = (Convert.ToInt16(TenantSequenceCounter.Value) + 1).ToString();
+                    // Restart at 1 on a new day; take the next number before it is used, so two occupants never share one.
+                    int current;
+                    bool sameDay = TenantSequenceCounter.ModifiedDateTime.HasValue && TenantSequenceCounter.ModifiedDateTime.Value.Date == DateTime.Now.Date;
+                    counter = (sameDay && int.TryParse(TenantSequenceCounter.Value, out current)) ? current + 1 : 1;
+                    TenantSequenceCounter.Value = counter.ToString();
+                    TenantSequenceCounter.ModifiedDateTime = DateTime.Now;
                     context.Entry(TenantSequenceCounter).State = EntityState.Modified;
-                    context.SaveChanges();
-                }
-                else
-                {
-                    TenantSequenceCounter.Value = (1).ToString();
-                    context.Entry(TenantSequenceCounter).State = EntityState.Modified;
-                    context.SaveChanges();
                 }
 
+                var prp = new PropertyResident
+                {
+                    FirstNames = firstNames,
+                    LastName = lastName,
+                    IDNo = idNo,
+                    PropertyLeaseApplicationId = lease.PropertyLeaseApplicationId,
+                    LeaseDetailsId = lease.Id,
+                    StatusId = context.Status.First(x => x.Key == StatusKeys.ActiveOccupant).Id,
+                    OccupantReferenceNo = "LE" + lease.Id + DateTime.Now.ToString("ddMMyy") + "0" + counter, // same shape as the lease-capture occupants
+                    IsActive = true,
+                    IsDeleted = false,
+                    CreatedDateTime = DateTime.Now,
+                    CreatedBySystemUserId = SystemUser != null ? (int?)SystemUser.Id : null,
+                    DepartmentId = lease.DepartmentId
+                };
                 context.PropertyResidents.Add(prp);
                 context.SaveChanges();
-                Session["AddOccupantsSession"] = string.Format($"Occupant has been saved successfully");
-                return RedirectToAction("ManageTenant", new { q = new C8.eServices.Mvc.Helpers.AesCrypto().Encrypt("refNo=" + lease.Id.ToString()) });
+                Session["AddOccupantsSession"] = "Occupant " + HttpUtility.HtmlEncode(firstNames + " " + lastName) + " has been saved (reference " + prp.OccupantReferenceNo + ").";
             }
             catch (Exception e)
             {
+                System.Diagnostics.Trace.TraceError("AddOccupant failed for lease " + lease.Id + ": " + e);
+                Session["AddOccupantsSession"] = "The occupant could not be saved because of a system error. Please try again or contact the system administrator.";
             }
-            return View();         
+            return back();
         }
 
 
