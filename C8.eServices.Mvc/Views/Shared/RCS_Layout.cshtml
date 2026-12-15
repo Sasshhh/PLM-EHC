@@ -3460,19 +3460,35 @@
                     var form = e.target && e.target.form;
                     if (form && e.target.name === 'ApprovalStatusddl') setTimeout(function () { reveal(form); }, 0);
                 }, true);
-                document.addEventListener('submit', function (e) {
-                    var form = e.target, sel = outcomeOf(form);
-                    if (!sel || !sel.value) return;
+                // True (and the officer is told) when the form has an outcome but no reason yet.
+                function missingReason(form, e) {
+                    var sel = outcomeOf(form);
+                    if (!sel || !sel.value) return false;
                     var boxes = reasonBoxes(form);
-                    if (boxes.length === 0) return;
+                    if (boxes.length === 0) return false;
                     var filled = boxes.some(function (t) { return t.value && t.value.trim() !== ''; });
-                    if (filled) return;
+                    if (filled) return false;
                     e.preventDefault(); e.stopImmediatePropagation();
                     reveal(form);
                     if (window.HoldOn) HoldOn.close();
                     var msg = 'A reason/comment is required for every outcome (BR05).';
                     if (window.swal) swal('Reason required', msg, 'warning'); else alert(msg);
                     boxes[0].focus();
+                    return true;
+                }
+                // D067: check the reason when the officer presses the action button, BEFORE the page's own
+                // "Are you sure?" prompt (capture phase runs ahead of the button's own click handler).
+                document.addEventListener('click', function (e) {
+                    var btn = e.target && e.target.closest ? e.target.closest('button, input[type=submit], input[type=button], a.btn, a.button1') : null;
+                    if (!btn || !btn.form && !btn.closest('form')) return;
+                    var form = btn.form || btn.closest('form');
+                    var label = ((btn.value || '') + ' ' + (btn.textContent || '')).toLowerCase();
+                    if (/cancel|back|close|view|download|print|search|upload/.test(label)) return;
+                    if (btn.getAttribute('data-dismiss')) return;
+                    missingReason(form, e);
+                }, true);
+                document.addEventListener('submit', function (e) {
+                    missingReason(e.target, e);
                 }, true);
             })();
         </script>
