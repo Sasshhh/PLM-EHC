@@ -24,6 +24,23 @@ namespace C8.eServices.Mvc.Helpers
 {
     public static class MatchingHelper
     {
+        /// <summary>
+        /// D065: a Rand amount for EHC screens and messages, e.g. "R 4 438.82". The server's en-ZA culture writes a
+        /// comma decimal ("R 4 438,82"); EHC screens use a dot everywhere (as the refund screens already do).
+        /// </summary>
+        public static string Rand(decimal amount)
+        {
+            var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-ZA").Clone();
+            culture.NumberFormat.CurrencyDecimalSeparator = ".";
+            culture.NumberFormat.NumberDecimalSeparator = ".";
+            return amount.ToString("C", culture);
+        }
+
+        public static string Rand(double amount)
+        {
+            return Rand((decimal)amount);
+        }
+
         public static string RegistrationSave(eServicesDbContext core, ClerkRegistration cr)
         {
             core.ClerkRegistrations.Add(cr);
@@ -32,20 +49,17 @@ namespace C8.eServices.Mvc.Helpers
         }
         public static void MatchUnitParallelProcessor(eServicesDbContext core)
         {
-
-            var finfItem = core.AppSettings.FirstOrDefault(x => x.Key == AppSettingKeys.WaitingListSorting);
-            finfItem.Value = "1";
-            core.SaveChanges();
-
-            var waitingQueue = core.waitingListQues.OrderBy(x => x.Position).Where(x => !x.IsMatched && x.IsActive && !x.IsDeleted && x.Position != null).ToList() ?? null;
-
-            foreach (var item in waitingQueue)
+            // Runs on Inbox / My Applications loads. The waiting list engine does the matching
+            // (at most once a minute, never blocks the page if a run is already busy).
+            int systemUserId = 1;
+            try
             {
-                DoWork(core, item);
+                BaseHelper baseHelper = new BaseHelper();
+                baseHelper.Initialise(core);
+                if (baseHelper.SystemUser != null) systemUserId = baseHelper.SystemUser.Id;
             }
-
-            finfItem.Value = "0";
-            core.SaveChanges();
+            catch { }
+            UnitMatchingEngine.RunIfDue(systemUserId);
         }
         public static DocumentsViewModel DocumentCaptureApplication(DocumentsViewModel dvm, eServicesDbContext core, int? referenceId, int? customerId, int? referenceTypeId, int? applicationId, string returnUrl, int rcsappId, bool IsUpload)
         {
@@ -97,6 +111,26 @@ namespace C8.eServices.Mvc.Helpers
                 documentCheckLists.Add(addDoc);
             }
 
+            // Co-tenant documents (UC03, SDS v0.15): shown when the application has a co-tenant.
+            // Copy of ID: always required. Payslip / proof of income: required when employed. Affidavit: required when unemployed.
+            var coTenantApp = core.PropertyLeaseApplications.AsNoTracking()
+                .Where(p => p.Id == rcsappId)
+                .Select(p => new { p.SecondApplicant, p.SecAppIsWorking })
+                .FirstOrDefault();
+            if (coTenantApp != null && coTenantApp.SecondApplicant)
+            {
+                foreach (var key in CoTenantDocumentKeys)
+                {
+                    var coTenantCheckList = GetCoTenantCheckList(core, referenceTypeId, key);
+                    if (coTenantCheckList == null || documentCheckLists.Any(chk => chk != null && chk.Id == coTenantCheckList.Id)) continue;
+                    documentCheckLists.Add(coTenantCheckList);
+                    if (IsCoTenantDocumentRequired(key, coTenantApp.SecAppIsWorking))
+                    {
+                        dvm.RequiredDocumentCheckListIds.Add(coTenantCheckList.Id);
+                    }
+                }
+            }
+
             dvm.DocumentCheckLists = documentCheckLists;
 
             foreach (var customerDocument in dvm.Documents)
@@ -125,6 +159,76 @@ namespace C8.eServices.Mvc.Helpers
 
             return dvm;
         }
+
+        /// <summary>Co-tenant document types in the order they show on the Document Upload step.</summary>
+        public static readonly string[] CoTenantDocumentKeys =
+        {
+            DocumentTypeKeys.CoTenantIdCopy,
+            DocumentTypeKeys.CoTenantProofOfIncome,
+            DocumentTypeKeys.CoTenantAffidavit
+        };
+
+        /// <summary>
+        /// UC03 (SDS v0.15): ID copy is always required for a co-tenant; proof of income when the co-tenant is employed;
+        /// affidavit when the co-tenant is unemployed.
+        /// </summary>
+        public static bool IsCoTenantDocumentRequired(string documentTypeKey, bool? coTenantEmployed)
+        {
+            if (documentTypeKey == DocumentTypeKeys.CoTenantIdCopy) return true;
+            if (documentTypeKey == DocumentTypeKeys.CoTenantProofOfIncome) return coTenantEmployed == true;
+            if (documentTypeKey == DocumentTypeKeys.CoTenantAffidavit) return coTenantEmployed == false;
+            return false;
+        }
+
+        /// <summary>The checklist row for a co-tenant document type, or null when its deployment script (52 / 53) has not been run.</summary>
+        public static DocumentCheckList GetCoTenantCheckList(eServicesDbContext core, int? referenceTypeId, string documentTypeKey)
+        {
+            var docType = core.DocumentTypes.FirstOrDefault(dt => dt.Key == documentTypeKey && dt.IsActive && !dt.IsDeleted);
+            if (docType == null) return null;
+            return core.DocumentCheckLists.Include(dcl => dcl.DocumentType)
+                .FirstOrDefault(dcl => dcl.DocumentTypeId == docType.Id && dcl.ReferenceTypeId == referenceTypeId && dcl.IsActive && !dcl.IsDeleted);
+        }
+
+        /// <summary>The "Co-Tenant Affidavit" checklist row for this reference type, or null when script 52 has not been run.</summary>
+        public static DocumentCheckList GetCoTenantAffidavitCheckList(eServicesDbContext core, int? referenceTypeId)
+        {
+            return GetCoTenantCheckList(core, referenceTypeId, DocumentTypeKeys.CoTenantAffidavit);
+        }
+
+        /// <summary>
+        /// Names of the required co-tenant documents that have not been uploaded yet (empty when nothing is missing
+        /// or the application has no co-tenant). Used to stop the application moving on from the document upload step.
+        /// </summary>
+        public static List<string> MissingCoTenantDocuments(eServicesDbContext core, int propertyLeaseApplicationId)
+        {
+            var missing = new List<string>();
+            var app = core.PropertyLeaseApplications.AsNoTracking()
+                .Where(p => p.Id == propertyLeaseApplicationId)
+                .Select(p => new { p.SecondApplicant, p.SecAppIsWorking })
+                .FirstOrDefault();
+            if (app == null || !app.SecondApplicant) return missing;
+
+            foreach (var key in CoTenantDocumentKeys)
+            {
+                if (!IsCoTenantDocumentRequired(key, app.SecAppIsWorking)) continue;
+                var docType = core.DocumentTypes.FirstOrDefault(dt => dt.Key == key && dt.IsActive && !dt.IsDeleted);
+                if (docType == null) continue; // script not run yet: do not block applications
+
+                var checkListIds = core.DocumentCheckLists.Where(dcl => dcl.DocumentTypeId == docType.Id && dcl.IsActive && !dcl.IsDeleted).Select(dcl => dcl.Id).ToList();
+                var uploaded = core.Documents.Any(d => d.PropertyLeaseApplicationId == propertyLeaseApplicationId
+                                                       && checkListIds.Contains(d.DocumentCheckListId)
+                                                       && d.IsActive && !d.IsDeleted);
+                if (!uploaded) missing.Add(docType.Name);
+            }
+            return missing;
+        }
+
+        /// <summary>True when a required co-tenant document (ID copy, proof of income or affidavit) is still missing.</summary>
+        public static bool IsCoTenantDocumentMissing(eServicesDbContext core, int propertyLeaseApplicationId)
+        {
+            return MissingCoTenantDocuments(core, propertyLeaseApplicationId).Count > 0;
+        }
+
         public static DocumentsViewModel DocumentRiskAssessmentOutcome(DocumentsViewModel dvm, eServicesDbContext core, int? referenceId, int? customerId, int? referenceTypeId, int? applicationId, string returnUrl, int rcsappId, bool IsUpload)
         {
             var referenceType = core.ReferenceTypes.Find(referenceTypeId);
@@ -2531,20 +2635,14 @@ namespace C8.eServices.Mvc.Helpers
 
             var app = core.PropertyLeaseApplications.FirstOrDefault(x => x.Id == schedule.PropertyLeaseApplicationId);
             
-            var lease = core.LeaseDetails.FirstOrDefault(l => l.PropertyLeaseApplicationId == app.Id && l.IsActive && !l.IsDeleted);
-            var isExitInspection = false;
-            if (lease != null)
-            {
-                var leaseStatus = core.Status.FirstOrDefault(s => s.Id == lease.StatusId);
-                if (leaseStatus != null && leaseStatus.Key == StatusKeys.AwaitingExitInspection)
-                {
-                    isExitInspection = true;
-                }
-            }
+            // The current lease row decides whether this is an exit inspection (an older row may still be "active").
+            var isExitInspection = EHCWorkflowEngine.IsExitInspection(core, app.Id);
 
             if (isExitInspection)
             {
-                ChangeApplicationStatus(core, (int)core.Status.FirstOrDefault(x => x.Key == StatusKeys.AwaitingExitInspection)?.Id, (int)schedule.PropertyLeaseApplicationId);
+                // Exit inspection: the tenant picked a slot, the supervisor can now conduct the exit inspection.
+                EHCWorkflowEngine.EnsureRefundProcessingMasterData(core);
+                ChangeApplicationStatus(core, (int)core.Status.FirstOrDefault(x => x.Key == StatusKeys.ExitInspectionScheduled)?.Id, (int)schedule.PropertyLeaseApplicationId);
             }
             else
             {
@@ -2695,6 +2793,27 @@ namespace C8.eServices.Mvc.Helpers
         }
 
 
+
+        // D044 / BR09 / BR19: the renewal scan and the two expiry checks used to run only from the admin
+        // Tools screen, so in normal operation no lease was ever flagged for renewal and no offer or unsigned
+        // lease ever expired. They now run as a side effect of the EHC work queues being opened, at most once
+        // per interval per application pool. They need the request context (round robin, e-mail), which is why
+        // this is request-driven rather than a background timer.
+        private static readonly object _scheduledChecksLock = new object();
+        private static DateTime _scheduledChecksLastRun = DateTime.MinValue;
+        public static readonly TimeSpan ScheduledChecksInterval = TimeSpan.FromHours(1);
+
+        public static void RunScheduledEhcChecksIfDue(eServicesDbContext core)
+        {
+            lock (_scheduledChecksLock)
+            {
+                if (DateTime.Now - _scheduledChecksLastRun < ScheduledChecksInterval) return;
+                _scheduledChecksLastRun = DateTime.Now;
+            }
+            try { RenewalNotificationAtEndOfTime(core); } catch (Exception) { }
+            try { CheckUnitOfferExpiry(core); } catch (Exception) { }
+            try { CheckLeaseSigningExpiry(core); } catch (Exception) { }
+        }
 
         public static void RenewalNotificationAtEndOfTime(eServicesDbContext core)
         {
@@ -2896,14 +3015,38 @@ namespace C8.eServices.Mvc.Helpers
                 var daysOnList = (DateTime.Now - Convert.ToDateTime(item.QueueDate)).Days;
                 if (daysOnList >= thresholdDays)
                 {
-                    ChangeApplicationStatus(core, (int)statusId, (int)item.PropertyLeaseApplicationId);
-                    EmailHelper.CustomerEmailNotification(core, (int)item.PropertyLeaseApplicationId, emailContent.Id);
-                    item.IsReListed = true;
-                    item.ReListDate = DateTime.Now;
-                    core.Entry(item).State = EntityState.Modified;
-                    core.SaveChanges();
+                    FlagWaitingListReEntry(core, item, (int)statusId, emailContent.Id);
                 }
             }
+        }
+
+        /// <summary>
+        /// BR07 for one waiting-list entry: "Unit Still Required?" status, re-entry e-mail, entry marked re-listed.
+        /// Used by the 5-month checker and by Tools > Backdate Waiting List > Send &amp; Activate (D068).
+        /// </summary>
+        public static void FlagWaitingListReEntry(eServicesDbContext core, WaitingListQue item, int statusId, int emailContentId)
+        {
+            ChangeApplicationStatus(core, statusId, (int)item.PropertyLeaseApplicationId);
+            EmailHelper.CustomerEmailNotification(core, (int)item.PropertyLeaseApplicationId, emailContentId);
+            item.IsReListed = true;
+            item.ReListDate = DateTime.Now;
+            core.Entry(item).State = EntityState.Modified;
+            core.SaveChanges();
+        }
+
+        /// <summary>D068: flag one application's current waiting-list entry for re-entry now. False when it has none.</summary>
+        public static bool FlagWaitingListReEntryNow(eServicesDbContext core, int propertyLeaseApplicationId)
+        {
+            var statusId = core.Status.Where(x => x.Key == StatusKeys.InAwaitingWaitingListReEntry).Select(x => (int?)x.Id).FirstOrDefault();
+            var emailContentId = core.EmailContentTypes.Where(x => x.Key == EmailContentKeys.WaitingListReEntery).Select(x => (int?)x.Id).FirstOrDefault();
+            if (statusId == null || emailContentId == null) return false;
+            var item = core.waitingListQues
+                .Where(x => x.PropertyLeaseApplicationId == propertyLeaseApplicationId && x.IsDeleted != true && x.IsActive && !x.IsMatched)
+                .OrderByDescending(x => x.Id)
+                .FirstOrDefault();
+            if (item == null) return false;
+            FlagWaitingListReEntry(core, item, statusId.Value, emailContentId.Value);
+            return true;
         }
         public static void WaitingListNotificationAtOneYear2(eServicesDbContext core)
         {
@@ -3166,11 +3309,33 @@ namespace C8.eServices.Mvc.Helpers
                 var ActivityTrackerMessage = core.ActivityTrackerMessages.FirstOrDefault(x => x.Key == ActivityTrackerMessageKeys.at_change_application_status).Description.ToString();
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{0}", findApplication.Status.Name);
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{1}", Key.Name);
-                var Result = ActivityTrackerAudit(core, PropertyLeaseId, ActivityTrackerMessage, findApplication.CustomerId);
+                // Credit the change to the signed-in staff member (falls back to the applicant for background jobs).
+                var Result = ActivityTrackerAudit(core, PropertyLeaseId, ActivityTrackerMessage, CurrentActorCustomerId(core) ?? findApplication.CustomerId);
             }
 
             findApplication.StatusId = statusId;
             core.SaveChanges();
+        }
+
+        /// <summary>
+        /// Customer id of the signed-in user making the change, or null when there is no web user (background jobs).
+        /// History logs map this customer to its SystemUser, so status changes are credited to the staff member who
+        /// made them instead of the tenant.
+        /// </summary>
+        public static int? CurrentActorCustomerId(eServicesDbContext core)
+        {
+            try
+            {
+                var ctx = HttpContext.Current;
+                if (ctx == null || ctx.User == null || ctx.User.Identity == null || !ctx.User.Identity.IsAuthenticated) return null;
+                var systemUser = core.CurrentSystemUser ?? new IdentityManager(core).CurrentUser(ctx.User);
+                if (systemUser == null) return null;
+                return core.Customers.Where(c => c.SystemUserId == systemUser.Id).Select(c => (int?)c.Id).FirstOrDefault();
+            }
+            catch
+            {
+                return null;
+            }
         }
         public static void ChangeHumanStatus(eServicesDbContext core, int statusId, int ApplicationId)
         {
@@ -3217,7 +3382,7 @@ namespace C8.eServices.Mvc.Helpers
                 var ActivityTrackerMessage = core.ActivityTrackerMessages.FirstOrDefault(x => x.Key == ActivityTrackerMessageKeys.at_change_lease_application_status).Description.ToString();
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{0}", findApplication.Status.Name);
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{1}", Key.Name);
-                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, findApplication.PropertyLeaseApplication.CustomerId);
+                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, CurrentActorCustomerId(core) ?? findApplication.PropertyLeaseApplication.CustomerId);
             }
             findApplication.StatusId = statusId;
             core.SaveChanges();
@@ -3268,7 +3433,7 @@ namespace C8.eServices.Mvc.Helpers
                 var ActivityTrackerMessage = core.ActivityTrackerMessages.FirstOrDefault(x => x.Key == ActivityTrackerMessageKeys.at_change_lease_application_status).Description.ToString();
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{0}", findApplication.Status.Name);
                 ActivityTrackerMessage = ActivityTrackerMessage.Replace("{1}", Key.Name);
-                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, findApplication.PropertyLeaseApplication.CustomerId);
+                var Result = ActivityTrackerAudit(core, findApplication.PropertyLeaseApplication.Id, ActivityTrackerMessage, CurrentActorCustomerId(core) ?? findApplication.PropertyLeaseApplication.CustomerId);
             }
             findApplication.StatusId = statusId;
             core.SaveChanges();
@@ -3331,6 +3496,18 @@ namespace C8.eServices.Mvc.Helpers
 
             var Result = ActivityTrackerAudit(core, PropertyLeaseId, ActivityTrackerMessage, custid);
         }
+        /// <summary>
+        /// History logs are written with Customer.Id by most callers, but
+        /// CreatedBySystemUserId is a FK to SystemUsers. Map the customer to its
+        /// SystemUser; fall back to the id itself only if it is a real SystemUser.
+        /// </summary>
+        private static int? ResolveHistorySystemUserId(eServicesDbContext core, int id)
+        {
+            var suId = core.Customers.Where(c => c.Id == id).Select(c => c.SystemUserId).FirstOrDefault();
+            if (suId.HasValue && core.SystemUsers.Any(u => u.Id == suId.Value)) return suId;
+            if (core.SystemUsers.Any(u => u.Id == id)) return id;
+            return null;
+        }
         public static bool ActivityTrackerAudit(eServicesDbContext core, int? PropertyId, string ActivityTrackerMessage, int CustomerID)
         {
             try
@@ -3344,10 +3521,20 @@ namespace C8.eServices.Mvc.Helpers
                 newlog.IsActive = true;
                 newlog.IsDeleted = false;
                 newlog.IsLocked = false;
-                newlog.CreatedBySystemUserId = CustomerID;
+                newlog.CreatedBySystemUserId = ResolveHistorySystemUserId(core, CustomerID);
 
                 core.PLMApplicationHistortyLogs.Add(newlog);
-                core.SaveChanges();
+                try
+                {
+                    core.SaveChanges();
+                }
+                catch
+                {
+                    // Never leave a failed log row tracked: the caller's next SaveChanges
+                    // would retry it and throw (yellow screen on renewal approve).
+                    core.Entry(newlog).State = System.Data.Entity.EntityState.Detached;
+                    throw;
+                }
                 return true;
             }
             catch (Exception IO)
@@ -3369,10 +3556,20 @@ namespace C8.eServices.Mvc.Helpers
                 newlog.IsActive = true;
                 newlog.IsDeleted = false;
                 newlog.IsLocked = false;
-                newlog.CreatedBySystemUserId = CustomerID;
+                newlog.CreatedBySystemUserId = ResolveHistorySystemUserId(core, CustomerID);
 
                 core.PLMApplicationHistortyLogs.Add(newlog);
-                core.SaveChanges();
+                try
+                {
+                    core.SaveChanges();
+                }
+                catch
+                {
+                    // Never leave a failed log row tracked: the caller's next SaveChanges
+                    // would retry it and throw (yellow screen on renewal approve).
+                    core.Entry(newlog).State = System.Data.Entity.EntityState.Detached;
+                    throw;
+                }
                 return true;
             }
             catch (Exception IO)
@@ -3854,11 +4051,16 @@ namespace C8.eServices.Mvc.Helpers
             }
         }
         
-        public static void AddHistoryLog(eServicesDbContext core, int applicationId, int? clerkId, string actionMessage)
+        public enum HistoryEntity { PropertyLease, RealEstate, HumanSettlement }
+
+        // D004: PropertyLeaseApplications, RE_Applications and HumanSettlementApplications have independent identity
+        // sequences, so inferring the table from the id mis-filed EHC history against Real Estate applications with
+        // the same id. Callers now say which table the id belongs to; the inference is only a fallback.
+        public static void AddHistoryLog(eServicesDbContext core, int applicationId, int? clerkId, string actionMessage, HistoryEntity? entity = null)
         {
             try
             {
-                bool isRealEstate = core.RE_Applications.Any(x => x.Id == applicationId);
+                bool isRealEstate = entity.HasValue ? entity.Value == HistoryEntity.RealEstate : core.RE_Applications.Any(x => x.Id == applicationId);
                 int validUserId = 1;
 
                 if (clerkId.HasValue && core.Customers.Any(c => c.Id == clerkId.Value))
@@ -3874,7 +4076,7 @@ namespace C8.eServices.Mvc.Helpers
                     }
                     else
                     {
-                        var hsApp = core.HumanSettlementApplications.FirstOrDefault(x => x.Id == applicationId);
+                        var hsApp = entity == HistoryEntity.PropertyLease ? null : core.HumanSettlementApplications.FirstOrDefault(x => x.Id == applicationId);
                         if (hsApp != null)
                         {
                             validUserId = hsApp.CustomerId;
@@ -3902,7 +4104,7 @@ namespace C8.eServices.Mvc.Helpers
                 }
                 else
                 {
-                    bool isHumanSettlement = core.HumanSettlementApplications.Any(x => x.Id == applicationId);
+                    bool isHumanSettlement = entity.HasValue ? entity.Value == HistoryEntity.HumanSettlement : core.HumanSettlementApplications.Any(x => x.Id == applicationId);
                     if (isHumanSettlement)
                     {
                         log.HumanSettlementApplicationId = applicationId;
@@ -4005,16 +4207,49 @@ namespace C8.eServices.Mvc.Helpers
             var Id = core.WaitingListQueueHumans.FirstOrDefault(x => x.HumanSettlementApplicationId == findMatchedItem.HumanSettlementApplicationId).Id;
             HumanRemoveApplicationFromWaitingList(core, Id);
         }
-        public static void UpdatePropertyLeaseDates(eServicesDbContext core, int Months, int LeaseId)
+        /// <summary>
+        /// Moves the lease on to the renewed term when a renewal is concluded.
+        /// originalEndDate = the lease end date before the renewal. If the CSO already captured
+        /// the new term (UC021 Capture Renewal Lease Details sets StartDate/EndDate/notices/period),
+        /// EndDate is already past it and the dates are NOT extended again (that added the months twice).
+        /// PeriodInMonths becomes the new term (it used to be reduced, ending at 0, so the renewal
+        /// scanner (PeriodInMonths >= 12) never picked the lease up again).
+        /// </summary>
+        public static void UpdatePropertyLeaseDates(eServicesDbContext core, int Months, int LeaseId, DateTime? originalEndDate = null)
         {
             var findRecord = core.LeaseDetails.FirstOrDefault(x => x.Id == LeaseId);
-            findRecord.EndDate = Convert.ToDateTime(findRecord.EndDate).AddMonths(Months);
-            findRecord.RenewalNotice = Convert.ToDateTime(findRecord.RenewalNotice).AddMonths(Months);
-            findRecord.TerminationNotice = Convert.ToDateTime(findRecord.TerminationNotice).AddMonths(Months);
-            findRecord.PeriodInMonths -= Months;
+            bool alreadyExtended = originalEndDate.HasValue && findRecord.EndDate.HasValue
+                                   && findRecord.EndDate.Value.Date > originalEndDate.Value.Date;
+            if (!alreadyExtended)
+            {
+                findRecord.EndDate = Convert.ToDateTime(findRecord.EndDate).AddMonths(Months);
+                findRecord.RenewalNotice = Convert.ToDateTime(findRecord.RenewalNotice).AddMonths(Months);
+                findRecord.TerminationNotice = Convert.ToDateTime(findRecord.TerminationNotice).AddMonths(Months);
+                findRecord.PeriodInMonths = Months;
+            }
+            else if ((findRecord.PeriodInMonths ?? 0) < 1)
+            {
+                findRecord.PeriodInMonths = Months;
+            }
             findRecord.IsRenewed = false;
             findRecord.IsNew = true;
             core.SaveChanges();
+        }
+        /// <summary>Lease end date before the renewal, from the offer (ProposedEndDate = original end + months).</summary>
+        public static DateTime? RenewalOriginalEndDate(PropertyLeaseRenewalOffer offer)
+        {
+            if (offer == null || !offer.ProposedEndDate.HasValue) return null;
+            return offer.ProposedEndDate.Value.AddMonths(-offer.MonthsOffer);
+        }
+
+        /// <summary>Closes every open CSO renewal task (r_lease_renewals and r_renewal_tenant_sign) for the application.</summary>
+        public static void ArchiveCsoRenewalQueues(eServicesDbContext core, int propertyLeaseApplicationId, int clerkId)
+        {
+            foreach (var key in new[] { ResponsibilityTypeKeys.LeaseRenewals, ResponsibilityTypeKeys.RenewalTenantSign })
+            {
+                var resp = core.ResponsibilityTypes.FirstOrDefault(x => x.Key == key);
+                if (resp != null) RoundRobinMarkJobAsFinished(core, propertyLeaseApplicationId, null, resp.Id, clerkId);
+            }
         }
         public static void AcceptRenewalOfferPeriod(eServicesDbContext core, int Id)
         {
@@ -4101,20 +4336,20 @@ namespace C8.eServices.Mvc.Helpers
             MasterLease.ApplicantFullName = property.FirstName + " " + property.LastName;
             MasterLease.ApplicantIdentityNumber = property.IDNo;
             MasterLease.UnitNumber = Unit.SpaceUnitNumber + " " + Unit.BuildingName;
-            MasterLease.PreparationFee = (double)lease.PreparationFee;
-            MasterLease.CreditCheckFee = (double)lease.CreditCheckFee;
-            MasterLease.CalculatedAsFolllows = (double)lease.CalculatedAsFolllows;
-            MasterLease.InitialDepositPremises = (double)lease.InitialDepositPremises;
+            MasterLease.PreparationFee = (double)(lease.PreparationFee ?? 0); // D031: empty money field = 0, not a crash
+            MasterLease.CreditCheckFee = (double)(lease.CreditCheckFee ?? 0); // D031: empty money field = 0, not a crash
+            MasterLease.CalculatedAsFolllows = (double)(lease.CalculatedAsFolllows ?? 0); // D031: empty money field = 0, not a crash
+            MasterLease.InitialDepositPremises = (double)(lease.InitialDepositPremises ?? 0); // D031: empty money field = 0, not a crash
             MasterLease.DepositTenantContribution = Unit.RequiedDepositAmount;
             MasterLease.MonthlyUnitRental = Unit.MonthlyRentalAmount;
-            MasterLease.ShadePortParking = (double)lease.ShadePortParking;
-            MasterLease.OpenParking = (double)lease.OpenParking;
-            MasterLease.StoreRooms = (double)lease.StoreRooms;
+            MasterLease.ShadePortParking = (double)(lease.ShadePortParking ?? 0); // D031: empty money field = 0, not a crash
+            MasterLease.OpenParking = (double)(lease.OpenParking ?? 0); // D031: empty money field = 0, not a crash
+            MasterLease.StoreRooms = (double)(lease.StoreRooms ?? 0); // D031: empty money field = 0, not a crash
             MasterLease.Electricity = lease.Electricity != null ? (double)lease.Electricity : 0;
-            MasterLease.Refuse = (double)lease.Refuse;
-            MasterLease.SecurityFee = (double)lease.SecurityFee;
-            MasterLease.Sewerage = (double)lease.Sewerage;
-            MasterLease.Water = (double)lease.Water;
+            MasterLease.Refuse = (double)(lease.Refuse ?? 0); // D031: empty money field = 0, not a crash
+            MasterLease.SecurityFee = (double)(lease.SecurityFee ?? 0); // D031: empty money field = 0, not a crash
+            MasterLease.Sewerage = (double)(lease.Sewerage ?? 0); // D031: empty money field = 0, not a crash
+            MasterLease.Water = (double)(lease.Water ?? 0); // D031: empty money field = 0, not a crash
             MasterLease.SPP = lease.SPP;
             MasterLease.OPP = lease.OPP;
             MasterLease.STR = lease.STR;

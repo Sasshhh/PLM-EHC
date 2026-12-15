@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
@@ -42,6 +42,7 @@
 
     <link href="~/Content/RcsStyles/HoldOn.min.css" rel="stylesheet" />
     <script src="~/Content/RcsStyles/HoldOn.min.js"></script>
+    <script src="~/Scripts/ehc-upload-guard.js?v=20261116"></script>
 
     <link href="~/Content/RcsStyles/fonts/css.css" rel="stylesheet" />
 
@@ -176,8 +177,9 @@
             min-width: 300px;
         }
     </style>
+    <link href="~/Content/ehc-theme.css?v=20261118w" rel="stylesheet" />
 </head>
-<body id="app" class="app off-canvas">
+<body id="app" class="app off-canvas ehc-theme">
 
     <!-- header -->
     <header class="site-head" id="site-head">
@@ -830,6 +832,10 @@
                                 }
                             </ul>
                         </li>
+                    }
+                    @* D052: dispute steps are role-owned (review CSO, resolve Revenue Manager, close CEO), so those roles see the dashboard too *@
+                    @if (Request.IsAuthenticated && (User.IsInRole("Client Services Officer") || User.IsInRole("Housing Supervisor") || User.IsInRole("Letting Officer") || User.IsInRole("Revenue Manager") || User.IsInRole("CEO") || User.IsInRole("Property Manager") || User.IsInRole("Customers") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators")))
+                    {
                         <li>
                             <a href="javascript:;">
                                 <i class="ion ion-ios-gavel"></i>
@@ -857,7 +863,8 @@
                     }
 
                     <!-- UC 06: Financials (Finance Officer/Admin) -->
-                    @if (Request.IsAuthenticated && (User.IsInRole("Finance Administrator") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin")))
+                    @* Real Estate (DPRE) menu - department-gated, see DepartmentHelper *@
+                    @if (Request.IsAuthenticated && DepartmentHelper.CanSeeRealEstate() && (User.IsInRole("Finance Administrator") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin")))
                     {
                         <li>
                             <a href="javascript:;">
@@ -877,7 +884,8 @@
                     }
 
                     <!-- Back-office Applications Menu -->
-                    @if (Request.IsAuthenticated && (User.IsInRole("Property Officer") || User.IsInRole("DPRE Head of Department") || User.IsInRole("DPRE Evaluation Committee") || User.IsInRole("Finance Administrator") || User.IsInRole("Property Manager") || User.IsInRole("Property Managers") || User.IsInRole("Area Manager") || User.IsInRole("Area Managers") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin") || User.IsInRole("Departmental Representative")))
+                    @* Real Estate (DPRE) menu - department-gated, see DepartmentHelper *@
+                    @if (Request.IsAuthenticated && DepartmentHelper.CanSeeRealEstate() && (User.IsInRole("Property Officer") || User.IsInRole("DPRE Head of Department") || User.IsInRole("DPRE Evaluation Committee") || User.IsInRole("Finance Administrator") || User.IsInRole("Property Manager") || User.IsInRole("Property Managers") || User.IsInRole("Area Manager") || User.IsInRole("Area Managers") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin") || User.IsInRole("Departmental Representative")))
                     {
                         <li>
                             <a href="javascript:;">
@@ -896,7 +904,7 @@
                                             <i class="arrow ion-chevron-left"></i>
                                         </a>
                                         <ul class="inner-drop list-unstyled" style="padding-left: 10px;">
-                                            @if (User.IsInRole("Property Manager") || User.IsInRole("Property Managers") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"))
+                                            @if (User.IsInRole("Property Manager") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"))
                                             {
                                                 <li>
                                                     <a href="~/RealEstateAdmin/RiskAssessments">
@@ -911,7 +919,7 @@
                                                     </a>
                                                 </li>
                                             }
-                                            @if (User.IsInRole("Property Manager") || User.IsInRole("Property Managers") || User.IsInRole("Departmental Representative") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"))
+                                            @if (User.IsInRole("Property Manager") || User.IsInRole("Departmental Representative") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"))
                                             {
                                                 <li>
                                                     <a href="~/RealEstateAdmin/DepartmentalQueue">
@@ -920,7 +928,7 @@
                                                     </a>
                                                 </li>
                                             }
-                                            @if (User.IsInRole("Property Manager") || User.IsInRole("Property Managers") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"))
+                                            @if (User.IsInRole("Property Manager") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"))
                                             {
                                                 <li>
                                                     <a href="~/RealEstateAdmin/ConsolidateFeedback">
@@ -949,7 +957,7 @@
                                 }
 
                                 <!-- Option: Lease Agreements (UC 18, 19) -->
-                                @if (User.IsInRole("Property Manager") || User.IsInRole("Property Managers") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"))
+                                @if (User.IsInRole("Property Manager") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"))
                                 {
                                     <li>
                                         <a href="javascript:;">
@@ -1081,7 +1089,7 @@
                                 }
                                 
                                 <!-- Maintenance options that belong here -->
-                                @if (User.IsInRole("Property Manager") || User.IsInRole("Property Managers") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"))
+                                @if (User.IsInRole("Property Manager") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"))
                                 {
                                     <li>
                                         <a href="~/RealEstateAdmin/Index">
@@ -1101,7 +1109,8 @@
                     }
 
                     <!-- Inspections (UC 13, 14) -->
-                    @if (Request.IsAuthenticated && (User.IsInRole("Property Manager") || User.IsInRole("Property Managers") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin")))
+                    @* Real Estate (DPRE) menu - department-gated, see DepartmentHelper *@
+                    @if (Request.IsAuthenticated && DepartmentHelper.CanSeeRealEstate() && (User.IsInRole("Property Manager") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin")))
                     {
                         <li>
                             <a href="javascript:;">
@@ -1145,7 +1154,8 @@
                     }
 
                     <!-- Maintenance & Works Orders (UC 15, 16, 17) -->
-                    @if (Request.IsAuthenticated && (User.IsInRole("Property & Facilities Manager") || User.IsInRole("Caretaker") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin")))
+                    @* Real Estate (DPRE) menu - department-gated, see DepartmentHelper *@
+                    @if (Request.IsAuthenticated && DepartmentHelper.CanSeeRealEstate() && (User.IsInRole("Property & Facilities Manager") || User.IsInRole("Caretaker") || User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin")))
                     {
                         <li>
                             <a href="javascript:;">
@@ -1311,7 +1321,7 @@
 
                     }
                     @* ==================== AUDIT TRAIL REPORTS ==================== *@
-                    @if (Request.IsAuthenticated && (User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Area Manager") || User.IsInRole("Area Managers") || User.IsInRole("Support Admin")))
+                    @if (Request.IsAuthenticated && (User.IsInRole("Back Office System Administrator") || User.IsInRole("Super Administrators") || User.IsInRole("Area Manager") || User.IsInRole("Support Admin")))
                     {
                         <li>
                             <a href="javascript:;">
@@ -1468,24 +1478,55 @@
                         <li>
                             <a href="javascript:;">
                                 <i class="ion ion-android-cancel"></i>
-                                <span class="text">Termination</span>
+                                <span class="text">Terminations</span>
                                 <i class="arrow ion-chevron-left"></i>
                             </a>
+                            @* One Termination menu for the CSO (the Letting Officer menu below no longer repeats it for CSOs):
+                               Terminate a Lease = CSO starts a termination; Termination Notices = tenant notices to verify
+                               and terminations in progress; Move-Out Confirmation = approved terminations waiting for the
+                               tenant to vacate (was "Terminated Leases"). *@
                             <ul class="inner-drop list-unstyled">
+                                @if (User.IsInRole("Client Services Officer"))
+                                {
+                                    <li>
+                                        <a href="~/PropertyLeaseApplication/Termination">
+                                            <i class="ion ion-android-cancel" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
+                                            <span class="text">Terminate a Lease</span>
+                                        </a>
+                                    </li>
+                                    <li>
+                                        <a href="~/PropertyLeaseApplication/PropertyLeaseApplicationTerminations">
+                                            <i class="ion ion-ios-list-outline" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
+                                            <span class="text">Termination Notices</span>
+                                        </a>
+                                    </li>
+                                }
+                                @if (User.IsInRole("Housing Supervisor") && !User.IsInRole("Client Services Officer"))
+                                {
+                                    @* Client Services Supervisor: schedule and conduct exit inspections *@
+                                    <li>
+                                        <a href="~/PropertyLeaseApplication/PropertyLeaseApplicationTerminations">
+                                            <i class="ion ion-ios-list-outline" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
+                                            <span class="text">Exit Inspections</span>
+                                        </a>
+                                    </li>
+                                }
                                 <li>
                                     <a href="~/leaseDetails/LeaseTerminated">
-                                        <i class="ion ion-bug" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
-                                        <span class="text">Terminated Leases</span>
+                                        <i class="ion ion-log-out" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
+                                        <span class="text">Move-Out Confirmation</span>
                                     </a>
                                 </li>
-                            </ul>
-                            <ul class="inner-drop list-unstyled">
-                                <li>
-                                    <a href="~/PropertyLeaseApplication/PropertyLeaseApplicationTerminations">
-                                        <i class="ion ion-ios-list-outline" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
-                                        <span class="text">Terminations</span>
-                                    </a>
-                                </li>
+                                @if (User.IsInRole("Housing Supervisor"))
+                                {
+                                    @* UC031: Client Services Supervisor - Awaiting Deposit Refund Processing *@
+                                    <li>
+                                        <a href="~/PropertyLeaseApplication/TerminatedLeases">
+                                            <i class="ion ion-cash" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
+                                            <span class="text">Terminated Leases</span>
+                                        </a>
+                                    </li>
+                                }
                             </ul>
                         </li>
                     }
@@ -1616,29 +1657,6 @@
                         </li>
                         <li>
                             <a href="javascript:;">
-                                <i class="ion ion-ios-paper-outline"></i>
-                                <span class="text">Refund</span>
-                                <i class="arrow ion-chevron-left"></i>
-                            </a>
-                            <ul class="inner-drop list-unstyled">
-                                <li>
-                                    <a href="~/PropertyLeaseApplication/DepositRefunds">
-                                        <i class="ion ion-ios-gear" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
-                                        <span class="text">Start Refund Process</span>
-                                    </a>
-                                </li>
-                            </ul>
-                            <ul class="inner-drop list-unstyled">
-                                <li>
-                                    <a href="~/PropertyLeaseApplication/UpdateRefundResponse">
-                                        <i class="ion ion-ios-gear" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
-                                        <span class="text">Update Refund Response</span>
-                                    </a>
-                                </li>
-                            </ul>
-                        </li>
-                        <li>
-                            <a href="javascript:;">
                                 <i class="ion ion-android-document"></i>
                                 <span class="text">Leases</span>
                                 <i class="arrow ion-chevron-left"></i>
@@ -1698,27 +1716,31 @@
 
                             </ul>
                         </li>
-                        <li>
-                            <a href="javascript:;">
-                                <i class="ion ion-android-cancel"></i>
-                                <span class="text">Termination</span>
-                                <i class="arrow ion-chevron-left"></i>
-                            </a>
-                            <ul class="inner-drop list-unstyled">
-                                <li>
-                                    <a href="~/LeaseDetails/TerminationQueued">
-                                        <i class="ion ion-android-cancel" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
-                                        <span class="text">Termination Queued</span>
-                                    </a>
-                                </li>
-                                <li>
-                                    <a href="~/PropertyLeaseApplication/Termination">
-                                        <i class="ion ion-android-cancel" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
-                                        <span class="text">Terminate</span>
-                                    </a>
-                                </li>
-                            </ul>
-                        </li>
+                        if (!User.IsInRole("Client Services Officer"))
+                        {
+                            @* CSOs use the single Termination menu above. *@
+                            <li>
+                                <a href="javascript:;">
+                                    <i class="ion ion-android-cancel"></i>
+                                    <span class="text">Termination</span>
+                                    <i class="arrow ion-chevron-left"></i>
+                                </a>
+                                <ul class="inner-drop list-unstyled">
+                                    <li>
+                                        <a href="~/LeaseDetails/TerminationQueued">
+                                            <i class="ion ion-android-cancel" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
+                                            <span class="text">Termination Queued</span>
+                                        </a>
+                                    </li>
+                                    <li>
+                                        <a href="~/PropertyLeaseApplication/Termination">
+                                            <i class="ion ion-android-cancel" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
+                                            <span class="text">Terminate</span>
+                                        </a>
+                                    </li>
+                                </ul>
+                            </li>
+                        }
                     }
 
                     @if (Request.IsAuthenticated && (User.IsInRole("Lease Official")) || (User.IsInRole("Letting Officer")) || (User.IsInRole("Client Services Officer")))
@@ -1796,7 +1818,8 @@
                         </li>
                     }
 
-                    @if (Request.IsAuthenticated && User.IsInRole("Property Manager"))
+                    @* CEO and Property Manager are one role (old and new name): one menu for both (see RoleEquivalence). *@
+                    @if (Request.IsAuthenticated && (User.IsInRole("Property Manager") || User.IsInRole("CEO")))
                     {
                         <li>
                             <a href="javascript:;">
@@ -1867,14 +1890,22 @@
                         <li>
                             <a href="javascript:;">
                                 <i class="ion ion-android-cancel"></i>
-                                <span class="text">Termination</span>
+                                <span class="text">Terminations</span>
                                 <i class="arrow ion-chevron-left"></i>
                             </a>
                             <ul class="inner-drop list-unstyled">
+                                @* UC024-S2 / UC026: termination and eviction authorisation *@
                                 <li>
                                     <a href="~/PropertyLeaseApplication/PropertyLeaseApplicationTerminations">
                                         <i class="ion ion-ios-list-outline" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
                                         <span class="text">Terminations</span>
+                                    </a>
+                                </li>
+                                @* UC032: CEO/CFO - Awaiting Refund Authorisation *@
+                                <li>
+                                    <a href="~/PropertyLeaseApplication/TerminatedLeases">
+                                        <i class="ion ion-cash" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
+                                        <span class="text">Terminated Leases</span>
                                     </a>
                                 </li>
                             </ul>
@@ -1930,7 +1961,7 @@
                         <li>
                             <a href="javascript:;">
                                 <i class="ion ion-android-cancel"></i>
-                                <span class="text">Termination</span>
+                                <span class="text">Terminations</span>
                                 <i class="arrow ion-chevron-left"></i>
                             </a>
                             <ul class="inner-drop list-unstyled">
@@ -1940,27 +1971,17 @@
                                         <span class="text">Terminations</span>
                                     </a>
                                 </li>
-                            </ul>
-                        </li>
-                    }
-                    @if (Request.IsAuthenticated && User.IsInRole("CEO"))
-                    {
-                        <li>
-                            <a href="javascript:;">
-                                <i class="ion ion-android-cancel"></i>
-                                <span class="text">Termination</span>
-                                <i class="arrow ion-chevron-left"></i>
-                            </a>
-                            <ul class="inner-drop list-unstyled">
+                                @* UC032: Revenue Manager - Awaiting Deposit Refund Response *@
                                 <li>
-                                    <a href="~/PropertyLeaseApplication/RefundAuthorisation">
-                                        <i class="ion ion-ios-list-outline" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
-                                        <span class="text">Refund Authorisations</span>
+                                    <a href="~/PropertyLeaseApplication/TerminatedLeases">
+                                        <i class="ion ion-cash" style="margin-left: -20%; margin-top:-2%; padding:0%;"></i>
+                                        <span class="text">Terminated Leases</span>
                                     </a>
                                 </li>
                             </ul>
                         </li>
                     }
+                    @* The separate CEO menu was merged into the Property Manager menu above (same role). *@
                     @if (Request.IsAuthenticated && User.IsInRole("Revenue Officer"))
                     {
                         <li>
@@ -3295,7 +3316,11 @@
             </li>*@
                     }
 
-                    @if (Request.IsAuthenticated && User.IsInRole("Back Office System Administrator"))
+                    @* Department isolation: these tools act on EHC leases and waiting lists, so a
+                       Real Estate or Human Settlement administrator must not see them. "Back Office
+                       System Administrator" is a role name shared across departments, so the role
+                       check alone is not enough. *@
+                    @if (Request.IsAuthenticated && DepartmentHelper.CanSeeEhc() && User.IsInRole("Back Office System Administrator"))
                     {
                         <li>
                             <a href="javascript:;">
@@ -3347,7 +3372,7 @@
                     @RenderBody()
                     <hr />
                     <footer>
-                        <p>&copy; @DateTime.Now.Year - PLM  v1.0</p>
+                        <p>&copy; @DateTime.Now.Year - @C8.eServices.Mvc.Helpers.SystemVersions.FooterText()</p>
                     </footer>
 
 
@@ -3463,6 +3488,64 @@
             HoldOn.close();
         });
     </script>
+    @if (Request.IsAuthenticated && !User.IsInRole("Customers"))
+    {
+        @* BR05: on every officer decision screen (an ApprovalStatusddl outcome plus a comment/reason box) a reason is
+           mandatory for approvals as well as rejections. The reason box is kept visible and the submit is refused
+           while it is empty. Screens that already check this keep their own messages. *@
+        <script type="text/javascript">
+            (function () {
+                function outcomeOf(form) { return form.querySelector('select[name="ApprovalStatusddl"]'); }
+                function reasonBoxes(form) {
+                    return Array.prototype.filter.call(form.querySelectorAll('textarea'), function (t) {
+                        var n = ((t.name || '') + ' ' + (t.id || '')).toLowerCase();
+                        return (n.indexOf('comment') >= 0 || n.indexOf('reason') >= 0) && !t.disabled && !t.readOnly;
+                    });
+                }
+                function reveal(form) {
+                    reasonBoxes(form).forEach(function (t) {
+                        for (var el = t.parentElement; el && el !== form; el = el.parentElement) {
+                            if (el.style && el.style.display === 'none') el.style.display = 'block';
+                        }
+                    });
+                }
+                document.addEventListener('change', function (e) {
+                    var form = e.target && e.target.form;
+                    if (form && e.target.name === 'ApprovalStatusddl') setTimeout(function () { reveal(form); }, 0);
+                }, true);
+                // True (and the officer is told) when the form has an outcome but no reason yet.
+                function missingReason(form, e) {
+                    var sel = outcomeOf(form);
+                    if (!sel || !sel.value) return false;
+                    var boxes = reasonBoxes(form);
+                    if (boxes.length === 0) return false;
+                    var filled = boxes.some(function (t) { return t.value && t.value.trim() !== ''; });
+                    if (filled) return false;
+                    e.preventDefault(); e.stopImmediatePropagation();
+                    reveal(form);
+                    if (window.HoldOn) HoldOn.close();
+                    var msg = 'A reason/comment is required for every outcome (BR05).';
+                    if (window.swal) swal('Reason required', msg, 'warning'); else alert(msg);
+                    boxes[0].focus();
+                    return true;
+                }
+                // D067: check the reason when the officer presses the action button, BEFORE the page's own
+                // "Are you sure?" prompt (capture phase runs ahead of the button's own click handler).
+                document.addEventListener('click', function (e) {
+                    var btn = e.target && e.target.closest ? e.target.closest('button, input[type=submit], input[type=button], a.btn, a.button1') : null;
+                    if (!btn || !btn.form && !btn.closest('form')) return;
+                    var form = btn.form || btn.closest('form');
+                    var label = ((btn.value || '') + ' ' + (btn.textContent || '')).toLowerCase();
+                    if (/cancel|back|close|view|download|print|search|upload/.test(label)) return;
+                    if (btn.getAttribute('data-dismiss')) return;
+                    missingReason(form, e);
+                }, true);
+                document.addEventListener('submit', function (e) {
+                    missingReason(e.target, e);
+                }, true);
+            })();
+        </script>
+    }
 </body>
 </html>
 

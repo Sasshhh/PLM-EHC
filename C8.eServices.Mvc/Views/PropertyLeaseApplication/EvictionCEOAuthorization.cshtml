@@ -1,4 +1,4 @@
-@model C8.eServices.Mvc.ViewModels.DepartmentsApprovalViewModel
+﻿@model C8.eServices.Mvc.ViewModels.DepartmentsApprovalViewModel
 @using C8.eServices.Mvc.Keys
 @{
     Layout = "~/Views/Shared/RCS_Layout.cshtml";
@@ -197,7 +197,7 @@
                             <tr>
                                 <td>Eviction Notice</td>
                                 <td>
-                                    <input type="button" class="btn btn-warning btn-sm" value="View" onclick="location.href='@item.FilePath'" />
+                                    <input type="button" class="btn btn-primary btn-sm" value="View" onclick="location.href='@item.FilePath'" />
                                 </td>
                             </tr>
                         }
@@ -235,13 +235,13 @@
                         <div class="col-md-5">
                             <canvas id="signature-pad"></canvas>
                             <div style="margin-top:5px;">
-                                <button type="button" class="premium-btn-clear" onclick="clearSignature()">Clear Signature</button>
+                                <button type="button" class="btn btn-default btn-sm" onclick="clearSignature()">Clear Signature</button>
                             </div>
                             <input type="hidden" id="hdnSignatureBlob" name="hdnSignatureBlob" value="" />
                         </div>
                     </div>
 
-                    <div id="rejectReasonDiv" style="display:none;">
+                    <div id="rejectReasonDiv" style="display:block;">
                         <div class="form-group">
                             @Html.Label("Comments / Reason", htmlAttributes: new { @class = "control-label col-md-2" })
                             <div class="col-md-6">
@@ -252,9 +252,9 @@
                 </div>
 
                 <br />
-                <div id="divbtn" style="display:block" class="col-md-offset-2">
-                    <input type="button" value="Submit Authorization" name="btnApproval" onclick="clickSubmit()" class="premium-btn premium-btn-primary" />
-                    @Html.ActionLink("Cancel", "PropertyLeaseApplicationTerminations", null, new { @class = "premium-btn premium-btn-default" })
+                <div id="divbtn" style="display:block">
+                    <input type="button" value="Submit Authorization" name="btnApproval" onclick="clickSubmit()" class="button1" />
+                    @Html.ActionLink("Cancel", "PropertyLeaseApplicationTerminations", null, new { @class = "button1 button1-secondary" })
                     <br /><br /><br />
                 </div>
             </form>
@@ -294,8 +294,8 @@
         }
 
         // 4. Check Forced Rejection Comment
-        if (statusval === '@RCSActionTypeKeys.Rejected' && comment == "") {
-            swal("Error", "A reason is mandatory when rejecting.", "warning");
+        if (!comment || comment.trim() == "") {
+            swal("Error", "A reason/comment is required for every outcome (BR05)", "warning");
             document.getElementById("RejectComment").focus();
             return;
         }
@@ -321,7 +321,7 @@
             if (selectedValue === '@RCSActionTypeKeys.Rejected') {
                 $('#rejectReasonDiv').show();
             } else {
-                $('#rejectReasonDiv').hide();
+                $('#rejectReasonDiv').show(); // BR05: reason always required
             }
         });
 

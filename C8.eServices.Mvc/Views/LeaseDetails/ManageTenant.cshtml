@@ -472,7 +472,15 @@
 
 <script type="text/javascript">
     $(document).ready(function () {
-        debugger;
+        // UC019A: one click = one occupant (no double save while the page posts back)
+        $('#clientInfo-form').on('submit', function () {
+            var f = this;
+            if (f.checkValidity && !f.checkValidity()) return true;
+            if (f.__busy) return false;
+            f.__busy = true;
+            $(f).find('button[type=submit]').prop('disabled', true).text('Saving...');
+            return true;
+        });
         if ('@ViewBag.AddOccupantsSession' !== null && '@ViewBag.AddOccupantsSession' !== '') {
             $('#AddOccupantsSessionModal').modal({
                 backdrop: 'static',

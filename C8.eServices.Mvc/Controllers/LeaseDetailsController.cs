@@ -1,4 +1,5 @@
-using System;
+﻿using System;
+using C8.eServices.Mvc.Filters;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Entity;
@@ -28,6 +29,10 @@ using iTextSharp.text.pdf;
 using System.IO;
 namespace C8.eServices.Mvc.Controllers
 {
+    // EHC isolation: Real Estate (DPRE) staff and applicants must not reach EHC screens by typing the address.
+    // HSD departments stay allowed because the HSD screens reuse these EHC actions.
+    [DepartmentAuthorize(ApplicationEntityKeys.EkurhuleniHousingCompany, ApplicationEntityKeys.HumanSettlmentDevelopment,
+        ApplicationEntityKeys.EHC_HSD, ApplicationEntityKeys.HSD_RED, ApplicationEntityKeys.RED_HSD, ApplicationEntityKeys.AllEntities)]
     public class LeaseDetailsController : Controller
     {
         private eServicesDbContext db = new eServicesDbContext();
@@ -155,9 +160,22 @@ namespace C8.eServices.Mvc.Controllers
                 {
                     Initialise();
                     var CustomerId = Customer.Id;
-                    var Apps = db.PropertyLeaseApplications.Where(x => x.CustomerId == CustomerId).ToList();
-                    var rrq = Apps.Select(x => x.Id);
-                    var rCSApplicationStatus = db.LeaseDetails.Where(x => x.IsDeleted == false&&rrq.Contains(x.PropertyLeaseApplicationId) && x.StatusId != (db.Status.FirstOrDefault(r => r.Key == StatusKeys.DeactivateLeaseNewCaptured).Id)).Include(r => r.CreatedBySystemUser).Include(r => r.PurchaserType).Include(r => r.Status).Include(r => r.ModifiedBySystemUser).ToList();
+                    var deactivatedId = db.Status.Where(r => r.Key == StatusKeys.DeactivateLeaseNewCaptured).Select(r => r.Id).FirstOrDefault();
+                    var leases = db.LeaseDetails.Where(x => x.IsDeleted == false && x.StatusId != deactivatedId);
+
+                    // D061: a tenant sees only their own leases; EHC staff (CSO, supervisor, lease officials)
+                    // manage occupants for every tenant, so they get every current lease.
+                    bool isStaff = User != null && !User.IsInRole("Customers");
+                    if (isStaff)
+                    {
+                        leases = leases.Where(x => !x.IsRenewed);
+                    }
+                    else
+                    {
+                        var rrq = db.PropertyLeaseApplications.Where(x => x.CustomerId == CustomerId).Select(x => x.Id);
+                        leases = leases.Where(x => rrq.Contains(x.PropertyLeaseApplicationId));
+                    }
+                    var rCSApplicationStatus = leases.OrderByDescending(x => x.Id).Include(r => r.CreatedBySystemUser).Include(r => r.PurchaserType).Include(r => r.Status).Include(r => r.ModifiedBySystemUser).ToList();
 
                     var referenceType = db.ReferenceTypes.Where(x => x.Key == ReferenceTypeKeys.RCSUpload).FirstOrDefault();
                     var application = db.Applications.FirstOrDefault(a => a.Key.Equals(ApplicationKeys.RatesClearanceSystem));
@@ -544,7 +562,7 @@ namespace C8.eServices.Mvc.Controllers
                     EventLogHelper.LogSystemError(IO.Message, LogTypeKeys.TryCatchException, ReferenceTypeKeys.ExceptionLog);
                 }
                 ViewBag.Purchaser = new SelectList(db.PurchaserType.OrderBy(x => x.Name).Where(x => (bool)x.IsDeleted != true), "Key", "Name");
-                Session["UpdateLeaseDetailsSession"] = string.Format($"Lease details captured successfully for application reference ,{property.ApplicationReferenceNumber}");
+                Session["UpdateLeaseDetailsSession"] = string.Format($"Lease details captured successfully for application reference {property.ApplicationReferenceNumber}");
             }
             return RedirectToAction("UpdateLeaseDetails", "PropertyLeaseApplication");
         }
@@ -1233,7 +1251,7 @@ namespace C8.eServices.Mvc.Controllers
                 {
                     Initialise();
                     List<LeaseDetails> rCSApplicationStatus = new List<LeaseDetails>();
-                    // MatchingHelper.RenewalNotificationAtEndOfTime(cxt);
+                    MatchingHelper.RunScheduledEhcChecksIfDue(cxt);
                     List<RoundRobinQueue> rrq = new List<RoundRobinQueue>();
 
                     var Keys = db.Status;
@@ -1247,11 +1265,22 @@ namespace C8.eServices.Mvc.Controllers
                         var rmSignRespId = db.ResponsibilityTypes.Where(x => x.Key == ResponsibilityTypeKeys.RenewalRMSign).FirstOrDefault()?.Id ?? 0;
                         int AwaitingRenewalRMSignature = db.Status.FirstOrDefault(r => r.Key == StatusKeys.AwaitingRenewalRMSignature)?.Id ?? 0;
 
+                        // The Revenue Manager has TWO renewal stages, not one. As well as signing
+                        // the renewal agreement, they review the CSO's recommendation first
+                        // (UC022). RecommendForRenewal queues that review as LeaseRenewalRevenue
+                        // with the lease at AwaitingRenewalReviewOutcome; without this pair the
+                        // recommendation lands in a queue nobody reads and the chain stops dead,
+                        // even though Renewals.cshtml already renders a "Revenue Review" button.
+                        var rmReviewRespId = db.ResponsibilityTypes.Where(x => x.Key == ResponsibilityTypeKeys.LeaseRenewalRevenue).FirstOrDefault()?.Id ?? 0;
+                        int AwaitingRenewalReviewOutcome = db.Status.FirstOrDefault(r => r.Key == StatusKeys.AwaitingRenewalReviewOutcome)?.Id ?? 0;
+
                         rrq = db.RoundRobinQueues.Include(x => x.Clerk).Include(x => x.Clerk.SystemUser)
-                            .Where(x => x.ResponsibilityTypeId == rmSignRespId && x.Clerk.Id == activeDirectoryOn && x.StatusId == SubmittedId).ToList();
+                            .Where(x => (x.ResponsibilityTypeId == rmSignRespId || x.ResponsibilityTypeId == rmReviewRespId)
+                                     && x.Clerk.Id == activeDirectoryOn && x.StatusId == SubmittedId).ToList();
                         var list = rrq.Where(x => x.LeaseDetailsId.HasValue).Select(x => x.LeaseDetailsId.Value).ToList();
 
-                        rCSApplicationStatus = db.LeaseDetails.Where(x => x.IsDeleted == false && list.Contains(x.Id) && x.StatusId == AwaitingRenewalRMSignature)
+                        rCSApplicationStatus = db.LeaseDetails.Where(x => x.IsDeleted == false && list.Contains(x.Id)
+                            && (x.StatusId == AwaitingRenewalRMSignature || x.StatusId == AwaitingRenewalReviewOutcome))
                             .Include(r => r.CreatedBySystemUser)
                             .Include(r => r.PurchaserType)
                             .Include(r => r.Status)
@@ -1264,11 +1293,20 @@ namespace C8.eServices.Mvc.Controllers
                         var ceoSignRespId = db.ResponsibilityTypes.Where(x => x.Key == ResponsibilityTypeKeys.RenewalCEOSign).FirstOrDefault()?.Id ?? 0;
                         int AwaitingRenewalCEOSignature = db.Status.FirstOrDefault(r => r.Key == StatusKeys.AwaitingRenewalCEOSignature)?.Id ?? 0;
 
+                        // Same two-stage split as the Revenue Manager above: the CEO/Director
+                        // decides the renewal (UC023) before signing it. RevenueManagerRenewalReview
+                        // queues that decision as LeaseRenewalCEOApproval with the lease at
+                        // AwaitingRenewalOutcome.
+                        var ceoDecisionRespId = db.ResponsibilityTypes.Where(x => x.Key == ResponsibilityTypeKeys.LeaseRenewalCEOApproval).FirstOrDefault()?.Id ?? 0;
+                        int AwaitingRenewalOutcome = db.Status.FirstOrDefault(r => r.Key == StatusKeys.AwaitingRenewalOutcome)?.Id ?? 0;
+
                         rrq = db.RoundRobinQueues.Include(x => x.Clerk).Include(x => x.Clerk.SystemUser)
-                            .Where(x => x.ResponsibilityTypeId == ceoSignRespId && x.Clerk.Id == activeDirectoryOn && x.StatusId == SubmittedId).ToList();
+                            .Where(x => (x.ResponsibilityTypeId == ceoSignRespId || x.ResponsibilityTypeId == ceoDecisionRespId)
+                                     && x.Clerk.Id == activeDirectoryOn && x.StatusId == SubmittedId).ToList();
                         var allLeaseIds = rrq.Where(x => x.LeaseDetailsId.HasValue).Select(x => x.LeaseDetailsId.Value).ToList();
 
-                        rCSApplicationStatus = db.LeaseDetails.Where(x => x.IsDeleted == false && allLeaseIds.Contains(x.Id) && x.StatusId == AwaitingRenewalCEOSignature)
+                        rCSApplicationStatus = db.LeaseDetails.Where(x => x.IsDeleted == false && allLeaseIds.Contains(x.Id)
+                            && (x.StatusId == AwaitingRenewalCEOSignature || x.StatusId == AwaitingRenewalOutcome))
                             .Include(r => r.CreatedBySystemUser)
                             .Include(r => r.PurchaserType)
                             .Include(r => r.Status)
@@ -1518,8 +1556,10 @@ namespace C8.eServices.Mvc.Controllers
                         int TenantEvictionApproved = cxt.Status.FirstOrDefault(x => x.Key == StatusKeys.TenantEvictionApproved).Id;
                         int AwaitingVacatingConfirm = cxt.Status.FirstOrDefault(x => x.Key == StatusKeys.AwaitingVacatingConfirm).Id;
                         int TerminationApproved = cxt.Status.FirstOrDefault(x => x.Key == StatusKeys.TerminationApproved).Id;
+                        // D051: a lease marked Not Vacated stays in this queue so the move-out can be re-confirmed.
+                        int ApplicantNotVacated = cxt.Status.FirstOrDefault(x => x.Key == StatusKeys.ApplicantNotVacated)?.Id ?? -1;
 
-                        rCSApplicationStatus = db.LeaseDetails.Where(x => x.IsDeleted == false && list2.Contains(x.Id) && (x.StatusId == TerminationDateIssued || x.StatusId == TerminationApproved || x.StatusId == EvictionGranted || x.StatusId == AwaitingVacatingConfirm))
+                        rCSApplicationStatus = db.LeaseDetails.Where(x => x.IsDeleted == false && list2.Contains(x.Id) && (x.StatusId == TerminationDateIssued || x.StatusId == TerminationApproved || x.StatusId == EvictionGranted || x.StatusId == AwaitingVacatingConfirm || x.StatusId == ApplicantNotVacated))
                             .Include(r => r.CreatedBySystemUser)
                             .Include(r => r.PurchaserType)
                             .Include(r => r.Status)
@@ -1759,7 +1799,7 @@ namespace C8.eServices.Mvc.Controllers
                     //                                                        1      2      3      4       5     6     7       8      9      10     11    12     13     14     15     16     17     18    19     20     21     22     23   24    25    26   27                                                       
                     cc.EHCRoundRobin((int)lease.PropertyLeaseApplicationId, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false, 1, false, false, 1);
 
-                    Session["LeaseRenewalSession"] = string.Format($"Lease renewal processed successfully for application reference ,{lease.LeaseReferenceNo}");
+                    Session["LeaseRenewalSession"] = string.Format($"Lease renewal processed successfully for application reference {lease.LeaseReferenceNo}");
                     var Offer = new PropertyLeaseRenewalOffer
                     {
                         PropertyLeaseApplicationId = lease.PropertyLeaseApplicationId,
@@ -2008,6 +2048,7 @@ namespace C8.eServices.Mvc.Controllers
                     if (ApprovalStatusddl == RCSActionTypeKeys.NotRenew)
                     {
                         MatchingHelper.ChangeLeaseStatusII(_conx, _conx.Status.FirstOrDefault(x => x.Key == StatusKeys.LeaseRenewalRejected).Id, (int)lease.Id);
+                        MatchingHelper.ArchiveCsoRenewalQueues(_conx, (int)lease.PropertyLeaseApplicationId, Customer.Id);
                         var atMsg = string.Format("Lease renewal not recommended by CSO: {0}", lease.LeaseReferenceNo);
                         MatchingHelper.ActivityTrackerAudit(_conx, lease.PropertyLeaseApplicationId, atMsg, Customer.Id);
                         Session["LeaseRenewalSession"] = string.Format("Lease renewal declined for {0}.", lease.LeaseReferenceNo);
@@ -2038,7 +2079,7 @@ namespace C8.eServices.Mvc.Controllers
                         months: months,
                         csoOutcome: ApprovalStatusddl,
                         csoComment: RejectComment,
-                        csoSystemUserId: Customer.Id);
+                        csoSystemUserId: SystemUser.Id);
 
                     var leaseRenewalsResp = _conx.ResponsibilityTypes.FirstOrDefault(x => x.Key == ResponsibilityTypeKeys.LeaseRenewals);
                     MatchingHelper.RoundRobinMarkJobAsFinished(_conx, (int)lease.PropertyLeaseApplicationId, null, leaseRenewalsResp.Id, Customer.Id);
@@ -2070,6 +2111,10 @@ namespace C8.eServices.Mvc.Controllers
             ViewBag.Transgressions = context.PaymentTransgressions.Include(p => p.Status).Include(p => p.Category).Include(p => p.Severity).Where(p => p.TenancyReferenceNumber == appRef || p.OfficialNumber == appRef).OrderByDescending(p => p.CreatedDateTime).ToList();
             ViewBag.ServiceRequests = context.ServiceRequests.Include(s => s.Status).Include(s => s.Category).Where(s => s.CreatedByCustomerId == rcsApps.CustomerId && s.IsActive && !s.IsDeleted).OrderByDescending(s => s.CreatedDateTime).ToList();
             ViewBag.RiskAssessment = context.RiskAssessmentOutcomes.Include(r => r.Status).Where(r => r.PropertyLeaseApplicationId == lease.PropertyLeaseApplicationId && r.IsActive && !r.IsDeleted).OrderByDescending(r => r.CreatedDateTime).FirstOrDefault();
+            // _RenewalEvaluationPanels reads these; without them the RM/CEO screens showed BR21/BR39 as FAIL.
+            ViewBag.Is72MonthCapOk = MatchingHelper.IsEligibleForRenewal_72MonthCap(context, rcsApps.Id);
+            ViewBag.IsPaymentCompliant = MatchingHelper.IsEligibleForRenewal_PaymentCompliance(context, rcsApps.Id);
+            ViewBag.LeaseDurationMonths = lease.PeriodInMonths ?? 0;
         }
 
         [DecryptParameter]
@@ -2177,7 +2222,7 @@ namespace C8.eServices.Mvc.Controllers
                         propertyLeaseApplicationId: (int)lease.PropertyLeaseApplicationId,
                         outcome: ApprovalStatusddl,
                         comment: RejectComment,
-                        rmSystemUserId: Customer.Id);
+                        rmSystemUserId: SystemUser.Id);
 
                     if (ApprovalStatusddl == RCSActionTypeKeys.Approved)
                     {
@@ -2203,8 +2248,8 @@ namespace C8.eServices.Mvc.Controllers
                         var atMsg = string.Format("Lease renewal rejected by Revenue Manager: {0}. Reason: {1}", lease.LeaseReferenceNo, RejectComment);
                         MatchingHelper.ActivityTrackerAudit(_conx, lease.PropertyLeaseApplicationId, atMsg, Customer.Id);
 
-                        var emailboody = _conx.EmailContentTypes.FirstOrDefault(x => x.Key == EmailContentKeys.InActionGenerateLeaseAgreement);
-                        if (emailboody != null) EmailHelper.CustomerEmailNotification(_conx, (int)lease.PropertyLeaseApplicationId, emailboody.Id);
+                        // No tenant e-mail here: the only template used before was "lease agreement generated,
+                        // please action", which is wrong for a rejected renewal. No renewal-rejected template exists yet.
 
                         Session["LeaseRenewalSession"] = string.Format("Renewal rejected for {0}.", lease.LeaseReferenceNo);
                     }
@@ -2342,7 +2387,7 @@ namespace C8.eServices.Mvc.Controllers
                         propertyLeaseApplicationId: (int)lease.PropertyLeaseApplicationId,
                         outcome: ApprovalStatusddl,
                         comment: RejectComment,
-                        ceoSystemUserId: Customer.Id);
+                        ceoSystemUserId: SystemUser.Id);
 
                     if (ApprovalStatusddl == RCSActionTypeKeys.Approved)
                     {
@@ -2372,8 +2417,8 @@ namespace C8.eServices.Mvc.Controllers
                         var atMsg = string.Format("Lease renewal rejected by Director: {0}. Reason: {1}", lease.LeaseReferenceNo, RejectComment);
                         MatchingHelper.ActivityTrackerAudit(_conx, lease.PropertyLeaseApplicationId, atMsg, Customer.Id);
 
-                        var emailboody = _conx.EmailContentTypes.FirstOrDefault(x => x.Key == EmailContentKeys.InActionGenerateLeaseAgreement);
-                        if (emailboody != null) EmailHelper.CustomerEmailNotification(_conx, (int)lease.PropertyLeaseApplicationId, emailboody.Id);
+                        // No tenant e-mail here: the only template used before was "lease agreement generated,
+                        // please action", which is wrong for a rejected renewal. No renewal-rejected template exists yet.
 
                         Session["LeaseRenewalSession"] = string.Format("Renewal rejected by Director for {0}.", lease.LeaseReferenceNo);
                     }
@@ -2430,13 +2475,14 @@ namespace C8.eServices.Mvc.Controllers
                     var offer = _conx.PropertyLeaseRenewalOffers.FirstOrDefault(x => x.PropertyLeaseApplicationId == lease.PropertyLeaseApplicationId);
                     if (offer != null)
                     {
-                        MatchingHelper.UpdatePropertyLeaseDates(_conx, offer.MonthsOffer, lease.Id);
+                        MatchingHelper.UpdatePropertyLeaseDates(_conx, offer.MonthsOffer, lease.Id, MatchingHelper.RenewalOriginalEndDate(offer));
                     }
 
                     MatchingHelper.ChangeLeaseStatusII(_conx, _conx.Status.FirstOrDefault(x => x.Key == StatusKeys.LeaseRenewalAgreementConcluded).Id, (int)lease.Id);
+                    MatchingHelper.ChangeApplicationStatus(_conx, _conx.Status.FirstOrDefault(x => x.Key == StatusKeys.ActiveLease).Id, (int)lease.PropertyLeaseApplicationId);
+                    MatchingHelper.ChangeLeaseStatusII(_conx, _conx.Status.FirstOrDefault(x => x.Key == StatusKeys.ActiveLease).Id, (int)lease.Id);
 
-                    var leaseRenewalsResp = _conx.ResponsibilityTypes.FirstOrDefault(x => x.Key == ResponsibilityTypeKeys.LeaseRenewals);
-                    MatchingHelper.RoundRobinMarkJobAsFinished(_conx, (int)lease.PropertyLeaseApplicationId, null, leaseRenewalsResp.Id, Customer.Id);
+                    MatchingHelper.ArchiveCsoRenewalQueues(_conx, (int)lease.PropertyLeaseApplicationId, Customer.Id);
 
                     var atMsg = string.Format("Lease renewal agreement concluded by CSO: {0}", lease.LeaseReferenceNo);
                     MatchingHelper.ActivityTrackerAudit(_conx, lease.PropertyLeaseApplicationId, atMsg, Customer.Id);
@@ -2488,6 +2534,23 @@ namespace C8.eServices.Mvc.Controllers
             if (!lease.StartDate.HasValue) lease.StartDate = lease.EndDate?.AddDays(1) ?? DateTime.Now.Date;
             if (!lease.EndDate.HasValue && lease.StartDate.HasValue) lease.EndDate = lease.StartDate.Value.AddMonths(monthsOffer).AddDays(-1);
 
+            // Renewal not captured yet (end date still the original one): propose the NEW term,
+            // starting the day after the current lease ends. Display only - nothing is saved here.
+            var originalEnd = MatchingHelper.RenewalOriginalEndDate(offer) ?? lease.EndDate;
+            if (originalEnd.HasValue && lease.EndDate.HasValue && lease.EndDate.Value.Date <= originalEnd.Value.Date)
+            {
+                db.Entry(lease).State = System.Data.Entity.EntityState.Detached;
+                lease.StartDate = originalEnd.Value.Date.AddDays(1);
+                lease.EndDate = lease.StartDate.Value.AddMonths(monthsOffer).AddDays(-1);
+                lease.PeriodInMonths = monthsOffer;
+            }
+
+            // Rental / deposit were blank while VAT and total came from the allocated unit: fall back to the unit.
+            if (lease.RentalAmount == 0 && applicationAllocatedProperty != null && applicationAllocatedProperty.MonthlyRentalAmount > 0)
+                lease.RentalAmount = (decimal)applicationAllocatedProperty.MonthlyRentalAmount;
+            if (lease.DepositeAmount == 0 && applicationAllocatedProperty != null && applicationAllocatedProperty.RequiedDepositAmount > 0)
+                lease.DepositeAmount = (decimal)applicationAllocatedProperty.RequiedDepositAmount;
+
             TenantViewModel model = new TenantViewModel
             {
                 PropertyResident = new PropertyResident(),
@@ -2534,6 +2597,18 @@ namespace C8.eServices.Mvc.Controllers
             var lease = db.LeaseDetails.Include(x => x.PropertyLeaseApplication).FirstOrDefault(x => x.Id == model.Lease.Id);
             if (lease == null) return HttpNotFound();
 
+            // Amounts: the form posts "500.00" (invariant) but the server culture may be en-ZA (comma
+            // decimals), so the default binder can turn them into 0. Read them culture-proof.
+            model.Lease.RentalAmount      = ParseAmount(Request.Form["Lease.RentalAmount"], model.Lease.RentalAmount);
+            model.Lease.DepositeAmount    = ParseAmount(Request.Form["Lease.DepositeAmount"], model.Lease.DepositeAmount);
+            model.Lease.VATAmount         = Math.Round(model.Lease.RentalAmount * 0.15m, 2);
+            model.Lease.TotalIncludingVAT = model.Lease.RentalAmount + model.Lease.VATAmount;
+            if (model.Lease.RentalAmount <= 0)
+            {
+                Session["LeaseRenewalSession"] = string.Format("Monthly rental must be more than R0 for {0}. Nothing was saved; open Capture Lease Details again.", lease.LeaseReferenceNo);
+                return RedirectToAction("Renewals");
+            }
+
             // 1. Update lease details
             lease.StartDate = model.Lease.StartDate;
             lease.EndDate = model.Lease.EndDate;
@@ -2560,6 +2635,14 @@ namespace C8.eServices.Mvc.Controllers
 
             Session["LeaseRenewalSession"] = string.Format("Renewal lease details captured successfully for {0}. Please generate the Lease Renewal Agreement now and send it to the tenant for signature.", lease.LeaseReferenceNo);
             return RedirectToAction("Renewals");
+        }
+
+        private static decimal ParseAmount(string raw, decimal fallback)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return fallback;
+            var t = raw.Trim().Replace(" ", "").Replace("\u00A0", "").Replace("R", "").Replace(",", ".");
+            decimal v;
+            return decimal.TryParse(t, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : fallback;
         }
 
         [DecryptParameter]
@@ -2622,7 +2705,18 @@ namespace C8.eServices.Mvc.Controllers
                     {
                         case RCSActionTypeKeys.Approved:
                             // Change status to Awaiting Renewal Tenant Signature
-                            MatchingHelper.ChangeApplicationStatus(cxt, cxt.Status.FirstOrDefault(x => x.Key == StatusKeys.AwaitingRenewalTenantSignature).Id, rcsAppId);
+                            var awaitingTenantSignature = cxt.Status.FirstOrDefault(x => x.Key == StatusKeys.AwaitingRenewalTenantSignature).Id;
+                            MatchingHelper.ChangeApplicationStatus(cxt, awaitingTenantSignature, rcsAppId);
+
+                            // The LEASE status has to move too, not just the application's.
+                            // Every renewal queue - the CSO's, the Revenue Manager's, the
+                            // CEO's and the tenant's - filters on LeaseDetails.StatusId, so
+                            // updating only the application left the lease stranded at
+                            // Awaiting Renewal Agreement Generation: the CSO kept being
+                            // offered "Generate Agreement" over and over and the tenant was
+                            // never given the agreement to sign.
+                            if (lease != null)
+                                MatchingHelper.ChangeLeaseStatusII(cxt, awaitingTenantSignature, lease.Id);
 
                             var sysUserId = (int?)Session["SystemUserId"] ?? 0;
                             var ResponsibilityTypeId = db.ResponsibilityTypes.Where(x => x.Key == ResponsibilityTypeKeys.GenerateLeaseAgreement).FirstOrDefault();
@@ -3118,14 +3212,23 @@ namespace C8.eServices.Mvc.Controllers
                 var offer = db.PropertyLeaseRenewalOffers.FirstOrDefault(x => x.PropertyLeaseApplicationId == lease.PropertyLeaseApplicationId);
                 if (offer != null)
                 {
-                    MatchingHelper.UpdatePropertyLeaseDates(db, offer.MonthsOffer, lease.Id);
+                    MatchingHelper.UpdatePropertyLeaseDates(db, offer.MonthsOffer, lease.Id, MatchingHelper.RenewalOriginalEndDate(offer));
                 }
 
                 MatchingHelper.ChangeLeaseStatusII(db, db.Status.FirstOrDefault(x => x.Key == StatusKeys.LeaseRenewalAgreementConcluded).Id, lease.Id);
+                // The renewal is concluded: the application leaves "awaiting renewal tenant signature" (set when the
+                // agreement was generated) and is an active lease again.
+                MatchingHelper.ChangeApplicationStatus(db, db.Status.FirstOrDefault(x => x.Key == StatusKeys.ActiveLease).Id, (int)lease.PropertyLeaseApplicationId);
                 
                 var ceoResp = db.ResponsibilityTypes.FirstOrDefault(x => x.Key == ResponsibilityTypeKeys.RenewalCEOSign);
                 int sysUserId = (int?)Session["SystemUserId"] ?? 0;
                 if (ceoResp != null) MatchingHelper.RoundRobinMarkJobAsFinished(db, (int)lease.PropertyLeaseApplicationId, null, ceoResp.Id, sysUserId);
+
+                // The renewal is done: close the CSO's renewal tasks (the one created when the tenant
+                // uploaded documents stayed open, so the lease never left the CSO's Renewals list)
+                // and put the lease itself back to Active Lease, like the application above.
+                MatchingHelper.ArchiveCsoRenewalQueues(db, (int)lease.PropertyLeaseApplicationId, Customer.Id);
+                MatchingHelper.ChangeLeaseStatusII(db, db.Status.FirstOrDefault(x => x.Key == StatusKeys.ActiveLease).Id, lease.Id);
 
                 Session["LeaseRenewalSession"] = string.Format("Renewal agreement fully signed and concluded for {0}.", lease.LeaseReferenceNo);
             }
@@ -3169,6 +3272,14 @@ namespace C8.eServices.Mvc.Controllers
         [DecryptParameter]
         public ActionResult ConductExitInspection(int? LeseId)
         {
+            // Exit inspection lives on PropertyLeaseApplication/ConductExitInspection (UC-32: Habitable / Minor defects /
+            // Not habitable). This old screen approved into "Awaiting Property Eviction" (dead end), so forward instead.
+            var forwardLease = db.LeaseDetails.FirstOrDefault(x => x.Id == LeseId);
+            if (forwardLease != null)
+            {
+                return RedirectToAction("ConductExitInspection", "PropertyLeaseApplication",
+                    new { q = new C8.eServices.Mvc.Helpers.AesCrypto().Encrypt("id=" + forwardLease.PropertyLeaseApplicationId.ToString()) });
+            }
             eServicesDbContext context = new eServicesDbContext();
             Initialise();
             var userID = Customer.Id;
@@ -3598,7 +3709,7 @@ namespace C8.eServices.Mvc.Controllers
                     {
                         MatchingHelper.AcceptRenewalOfferPeriod(cxt, pp.Id);
                     }
-                    Session["LeaseOfferValidationSession"] = string.Format($"Lease offer accepted for application reference ,{rcsApps.LeaseReferenceNo}");
+                    Session["LeaseOfferValidationSession"] = string.Format($"Lease offer accepted for application reference {rcsApps.LeaseReferenceNo}");
                     return RedirectToAction("AcceptLeaseRenewal", new { q = new C8.eServices.Mvc.Helpers.AesCrypto().Encrypt("Id=" + rcsApps.Id.ToString()) });
 
                 }
@@ -3815,6 +3926,16 @@ namespace C8.eServices.Mvc.Controllers
                 var Keys = _context.Status;
                 var LeaseApplication = _context.LeaseDetails.Include(r=>r.PropertyLeaseApplication).Where(x => x.Id == id && x.IsDeleted == false).FirstOrDefault();
                 var LeaseId = vm.LeaseDetails.Id;
+
+                // A notice the tenant served must be verified by the CSO (Review Notice) before it moves on;
+                // this screen is for terminations the CSO starts, so it may not skip that check.
+                var awaitingCsoReviewId = _context.Status.FirstOrDefault(x => x.Key == StatusKeys.AwaitingCSOTerminationReview)?.Id ?? -1;
+                if (LeaseApplication != null && LeaseApplication.StatusId == awaitingCsoReviewId)
+                {
+                    Session["Message"] = "The tenant already served a notice for " + LeaseApplication.LeaseReferenceNo + ". Verify it under Termination > Termination Notices > Review Notice.";
+                    Session["Display"] = "Display";
+                    return RedirectToAction("Termination", "propertyLeaseApplication");
+                }
                 
                 var awaitingAppraisalStatusId = _context.Status.FirstOrDefault(x => x.Key == StatusKeys.AwaitingTerminationAppraisal).Id;
 
@@ -3875,7 +3996,7 @@ namespace C8.eServices.Mvc.Controllers
                     MatchingHelper.ActivityTrackerAudit(_context, LeaseApplication.PropertyLeaseApplicationId, ActivityTrackerMessage, custmusers.Id);
 
                 }
-                Session["LeaseTerminationLOSession"] = string.Format($"Lease termination processed successfully for application ref ,{LeaseApplication.LeaseReferenceNo}");
+                Session["LeaseTerminationLOSession"] = string.Format($"Lease termination processed successfully for application ref {LeaseApplication.LeaseReferenceNo}");
                 //                                                                    1     2       3     4     5       6      7      8      9      10     11     12     13     14     15   16  17      18   19
                 cc.EHCRoundRobin((int)LeaseApplication.PropertyLeaseApplicationId, false, false, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, 1, false, false, 1);
 
@@ -4551,50 +4672,91 @@ namespace C8.eServices.Mvc.Controllers
                 return RedirectToAction("ManageTenant", new { q = new C8.eServices.Mvc.Helpers.AesCrypto().Encrypt("refNo=" + property.LeaseDetailsId.ToString()) });
         }
 
+        // UC019A Capture Occupant Details. Validates on the server and never fails silently:
+        // every outcome goes back to ManageTenant with a message in the result pop-up.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public ActionResult AddOccupant(TenantViewModel tenant)
         {
             eServicesDbContext context = new eServicesDbContext();
-            PropertyResident prp = new PropertyResident();
-            var lease = context.LeaseDetails.Where(x => x.Id == tenant.Lease.Id).ToList().FirstOrDefault();
-            prp = tenant.PropertyResident;
-           
+            int? leaseId = (tenant != null && tenant.Lease != null) ? (int?)tenant.Lease.Id : null;
+            var lease = leaseId.HasValue ? context.LeaseDetails.FirstOrDefault(x => x.Id == leaseId.Value) : null;
+            if (lease == null || tenant.PropertyResident == null)
+            {
+                Session["AddOccupantsSession"] = "The occupant was not saved: the lease could not be found. Please open the lease again and retry.";
+                return leaseId.HasValue
+                    ? RedirectToAction("ManageTenant", new { q = new C8.eServices.Mvc.Helpers.AesCrypto().Encrypt("refNo=" + leaseId.Value) })
+                    : RedirectToAction("Index");
+            }
+            Func<ActionResult> back = () => RedirectToAction("ManageTenant", new { q = new C8.eServices.Mvc.Helpers.AesCrypto().Encrypt("refNo=" + lease.Id.ToString()) });
+
+            var input = tenant.PropertyResident;
+            string firstNames = (input.FirstNames ?? "").Trim();
+            string lastName = (input.LastName ?? "").Trim();
+            string idNo = (input.IDNo ?? "").Trim();
+
+            var errors = new List<string>();
+            if (firstNames.Length == 0) errors.Add("First Name is required.");
+            if (lastName.Length == 0) errors.Add("Surname is required.");
+            if (idNo.Length == 0) errors.Add("ID Number is required.");
+            else if (idNo.Length != 13 || !idNo.All(char.IsDigit)) errors.Add("ID Number must be 13 digits.");
+            else
+            {
+                int activeId = context.Status.First(x => x.Key == StatusKeys.ActiveOccupant).Id;
+                bool duplicate = context.PropertyResidents.Any(x => x.IDNo == idNo && x.StatusId == activeId
+                                     && (x.LeaseDetailsId == lease.Id || x.RenewalLeaseId == lease.Id));
+                if (duplicate) errors.Add("An active occupant with this ID Number is already listed on this lease.");
+                var app = context.PropertyLeaseApplications.FirstOrDefault(a => a.Id == lease.PropertyLeaseApplicationId);
+                if (app != null && (idNo == (app.IDNo ?? "").Trim() || idNo == (app.SecAppIDNo ?? "").Trim()))
+                    errors.Add("This ID Number belongs to the tenant or co-tenant on the lease; only other occupants are captured here.");
+            }
+            if (errors.Count > 0)
+            {
+                Session["AddOccupantsSession"] = "The occupant was not saved:<br/>" + string.Join("<br/>", errors.Select(e => HttpUtility.HtmlEncode(e)));
+                return back();
+            }
+
             try
             {
-                var AppSettings = context.AppSettings;
-                var TenantSequenceCounter = AppSettings.FirstOrDefault(o => o.Key == AppSettingKeys.TenantSequenceCounter);
-
-                prp.FirstNames = tenant.PropertyResident.FirstNames;
-                prp.LastName = tenant.PropertyResident.LastName;
-                prp.IDNo = tenant.PropertyResident.IDNo;
-                prp.FirstNames = tenant.PropertyResident.FirstNames;
-
-                prp.PropertyLeaseApplicationId = lease.PropertyLeaseApplicationId;
-                prp.LeaseDetailsId = lease.Id;
-                prp.StatusId = context.Status.FirstOrDefault(x => x.Key == StatusKeys.ActiveOccupant).Id;
-                prp.OccupantReferenceNo = "LE" + lease.Id + DateTime.Now.ToString("ddMMyy") + prp.Id+ TenantSequenceCounter.Value;
-
-                if (TenantSequenceCounter.ModifiedDateTime.Value.Date == DateTime.Now.Date)
+                Initialise();
+                var TenantSequenceCounter = context.AppSettings.FirstOrDefault(o => o.Key == AppSettingKeys.TenantSequenceCounter);
+                int counter = 1;
+                if (TenantSequenceCounter != null)
                 {
-                    TenantSequenceCounter.Value = (Convert.ToInt16(TenantSequenceCounter.Value) + 1).ToString();
+                    // Restart at 1 on a new day; take the next number before it is used, so two occupants never share one.
+                    int current;
+                    bool sameDay = TenantSequenceCounter.ModifiedDateTime.HasValue && TenantSequenceCounter.ModifiedDateTime.Value.Date == DateTime.Now.Date;
+                    counter = (sameDay && int.TryParse(TenantSequenceCounter.Value, out current)) ? current + 1 : 1;
+                    TenantSequenceCounter.Value = counter.ToString();
+                    TenantSequenceCounter.ModifiedDateTime = DateTime.Now;
                     context.Entry(TenantSequenceCounter).State = EntityState.Modified;
-                    context.SaveChanges();
-                }
-                else
-                {
-                    TenantSequenceCounter.Value = (1).ToString();
-                    context.Entry(TenantSequenceCounter).State = EntityState.Modified;
-                    context.SaveChanges();
                 }
 
+                var prp = new PropertyResident
+                {
+                    FirstNames = firstNames,
+                    LastName = lastName,
+                    IDNo = idNo,
+                    PropertyLeaseApplicationId = lease.PropertyLeaseApplicationId,
+                    LeaseDetailsId = lease.Id,
+                    StatusId = context.Status.First(x => x.Key == StatusKeys.ActiveOccupant).Id,
+                    OccupantReferenceNo = "LE" + lease.Id + DateTime.Now.ToString("ddMMyy") + "0" + counter, // same shape as the lease-capture occupants
+                    IsActive = true,
+                    IsDeleted = false,
+                    CreatedDateTime = DateTime.Now,
+                    CreatedBySystemUserId = SystemUser != null ? (int?)SystemUser.Id : null,
+                    DepartmentId = lease.DepartmentId
+                };
                 context.PropertyResidents.Add(prp);
                 context.SaveChanges();
-                Session["AddOccupantsSession"] = string.Format($"Occupant has been saved successfully");
-                return RedirectToAction("ManageTenant", new { q = new C8.eServices.Mvc.Helpers.AesCrypto().Encrypt("refNo=" + lease.Id.ToString()) });
+                Session["AddOccupantsSession"] = "Occupant " + HttpUtility.HtmlEncode(firstNames + " " + lastName) + " has been saved (reference " + prp.OccupantReferenceNo + ").";
             }
             catch (Exception e)
             {
+                System.Diagnostics.Trace.TraceError("AddOccupant failed for lease " + lease.Id + ": " + e);
+                Session["AddOccupantsSession"] = "The occupant could not be saved because of a system error. Please try again or contact the system administrator.";
             }
-            return View();         
+            return back();
         }
 
 
@@ -4696,7 +4858,7 @@ namespace C8.eServices.Mvc.Controllers
                     int emailboodyId = _conx.EmailContentTypes.FirstOrDefault(x => x.Key == EmailContentKeys.WarningLetter).Id;
                     EmailHelper.CustomerEmailNotification(_conx, lease.PropertyLeaseApplicationId, emailboodyId, "EHC Warning letter");
 
-                    Session["SendWarningLetterSession"] = string.Format($"Warning letter sent successfully for application reference ,{lease.LeaseReferenceNo}");
+                    Session["SendWarningLetterSession"] = string.Format($"Warning letter sent successfully for application reference {lease.LeaseReferenceNo}");
                     return RedirectToAction("AllPropertyLeases", "PropertyLeaseApplication");
                 }
                 catch (Exception e)
