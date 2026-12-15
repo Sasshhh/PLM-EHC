@@ -107,10 +107,15 @@ namespace C8.eServices.Mvc.Controllers
             {
                 using (var db = new eServicesDbContext())
                 {
-                    // Directly trigger re-entry for a single application
-                    MatchingHelper.WaitingListReEntry(db, propertyLeaseApplicationId, 0);
+                    // D068: this used to add a new waiting-list row with CreatedBySystemUserId 0 (FK error). It now does
+                    // what the 5-month checker does for this one application: status, e-mail, entry marked re-listed.
+                    if (!MatchingHelper.FlagWaitingListReEntryNow(db, propertyLeaseApplicationId))
+                    {
+                        TempData["Error"] = "Application " + propertyLeaseApplicationId + " has no open waiting-list entry (or the re-entry status/e-mail master data is missing).";
+                        return RedirectToAction("WaitingListBackdate");
+                    }
                 }
-                TempData["Success"] = "Re-entry activated for application " + propertyLeaseApplicationId + ".";
+                TempData["Success"] = "Re-entry activated for application " + propertyLeaseApplicationId + ". The applicant now sees \"Unit Still Required?\" in their Inbox.";
             }
             catch (Exception ex)
             {

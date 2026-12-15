@@ -3015,14 +3015,38 @@ namespace C8.eServices.Mvc.Helpers
                 var daysOnList = (DateTime.Now - Convert.ToDateTime(item.QueueDate)).Days;
                 if (daysOnList >= thresholdDays)
                 {
-                    ChangeApplicationStatus(core, (int)statusId, (int)item.PropertyLeaseApplicationId);
-                    EmailHelper.CustomerEmailNotification(core, (int)item.PropertyLeaseApplicationId, emailContent.Id);
-                    item.IsReListed = true;
-                    item.ReListDate = DateTime.Now;
-                    core.Entry(item).State = EntityState.Modified;
-                    core.SaveChanges();
+                    FlagWaitingListReEntry(core, item, (int)statusId, emailContent.Id);
                 }
             }
+        }
+
+        /// <summary>
+        /// BR07 for one waiting-list entry: "Unit Still Required?" status, re-entry e-mail, entry marked re-listed.
+        /// Used by the 5-month checker and by Tools > Backdate Waiting List > Send &amp; Activate (D068).
+        /// </summary>
+        public static void FlagWaitingListReEntry(eServicesDbContext core, WaitingListQue item, int statusId, int emailContentId)
+        {
+            ChangeApplicationStatus(core, statusId, (int)item.PropertyLeaseApplicationId);
+            EmailHelper.CustomerEmailNotification(core, (int)item.PropertyLeaseApplicationId, emailContentId);
+            item.IsReListed = true;
+            item.ReListDate = DateTime.Now;
+            core.Entry(item).State = EntityState.Modified;
+            core.SaveChanges();
+        }
+
+        /// <summary>D068: flag one application's current waiting-list entry for re-entry now. False when it has none.</summary>
+        public static bool FlagWaitingListReEntryNow(eServicesDbContext core, int propertyLeaseApplicationId)
+        {
+            var statusId = core.Status.Where(x => x.Key == StatusKeys.InAwaitingWaitingListReEntry).Select(x => (int?)x.Id).FirstOrDefault();
+            var emailContentId = core.EmailContentTypes.Where(x => x.Key == EmailContentKeys.WaitingListReEntery).Select(x => (int?)x.Id).FirstOrDefault();
+            if (statusId == null || emailContentId == null) return false;
+            var item = core.waitingListQues
+                .Where(x => x.PropertyLeaseApplicationId == propertyLeaseApplicationId && x.IsDeleted != true && x.IsActive && !x.IsMatched)
+                .OrderByDescending(x => x.Id)
+                .FirstOrDefault();
+            if (item == null) return false;
+            FlagWaitingListReEntry(core, item, statusId.Value, emailContentId.Value);
+            return true;
         }
         public static void WaitingListNotificationAtOneYear2(eServicesDbContext core)
         {
