@@ -155,9 +155,22 @@ namespace C8.eServices.Mvc.Controllers
                 {
                     Initialise();
                     var CustomerId = Customer.Id;
-                    var Apps = db.PropertyLeaseApplications.Where(x => x.CustomerId == CustomerId).ToList();
-                    var rrq = Apps.Select(x => x.Id);
-                    var rCSApplicationStatus = db.LeaseDetails.Where(x => x.IsDeleted == false&&rrq.Contains(x.PropertyLeaseApplicationId) && x.StatusId != (db.Status.FirstOrDefault(r => r.Key == StatusKeys.DeactivateLeaseNewCaptured).Id)).Include(r => r.CreatedBySystemUser).Include(r => r.PurchaserType).Include(r => r.Status).Include(r => r.ModifiedBySystemUser).ToList();
+                    var deactivatedId = db.Status.Where(r => r.Key == StatusKeys.DeactivateLeaseNewCaptured).Select(r => r.Id).FirstOrDefault();
+                    var leases = db.LeaseDetails.Where(x => x.IsDeleted == false && x.StatusId != deactivatedId);
+
+                    // D061: a tenant sees only their own leases; EHC staff (CSO, supervisor, lease officials)
+                    // manage occupants for every tenant, so they get every current lease.
+                    bool isStaff = User != null && !User.IsInRole("Customers");
+                    if (isStaff)
+                    {
+                        leases = leases.Where(x => !x.IsRenewed);
+                    }
+                    else
+                    {
+                        var rrq = db.PropertyLeaseApplications.Where(x => x.CustomerId == CustomerId).Select(x => x.Id);
+                        leases = leases.Where(x => rrq.Contains(x.PropertyLeaseApplicationId));
+                    }
+                    var rCSApplicationStatus = leases.OrderByDescending(x => x.Id).Include(r => r.CreatedBySystemUser).Include(r => r.PurchaserType).Include(r => r.Status).Include(r => r.ModifiedBySystemUser).ToList();
 
                     var referenceType = db.ReferenceTypes.Where(x => x.Key == ReferenceTypeKeys.RCSUpload).FirstOrDefault();
                     var application = db.Applications.FirstOrDefault(a => a.Key.Equals(ApplicationKeys.RatesClearanceSystem));
