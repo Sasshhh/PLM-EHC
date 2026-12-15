@@ -10,8 +10,8 @@ namespace C8.eServices.Mvc.Helpers
         /// <summary>EHC (Ekurhuleni Housing Company) release. Log: EHC_Version_History.docx.</summary>
         public const string Ehc = "2.2.1";
 
-        /// <summary>DPRE (Real Estate) release, set on the DPRE branch. Log: DPRE_Version_History.docx.</summary>
-        public const string Dpre = "";
+        /// <summary>DPRE (Real Estate) release. Log: DPRE_Version_History.docx.</summary>
+        public const string Dpre = "1.0.0";
 
         /// <summary>Footer text for the signed-in user: only the systems their department can see.</summary>
         public static string FooterText()

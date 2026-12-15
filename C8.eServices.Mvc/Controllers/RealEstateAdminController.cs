@@ -18,8 +18,9 @@ namespace C8.eServices.Mvc.Controllers
     [AllowAnonymous]
     // Department isolation: an authenticated user from another department
     // (e.g. EHC) must not reach Real Estate screens by typing the address.
-    [DepartmentAuthorize(ApplicationEntityKeys.RealEstateDevelopment)]
-    public class RealEstateAdminController : Controller
+    [DepartmentAuthorize(ApplicationEntityKeys.RealEstateDevelopment, ApplicationEntityKeys.HSD_RED,
+        ApplicationEntityKeys.RED_HSD, ApplicationEntityKeys.AllEntities)]
+    public partial class RealEstateAdminController : Controller
     {
         private readonly eServicesDbContext db = new eServicesDbContext();
         private readonly BaseHelper _base = new BaseHelper();
@@ -32,16 +33,10 @@ namespace C8.eServices.Mvc.Controllers
 
             // Smart role restriction: if the user only has the Departmental Representative role,
             // restrict their access strictly to the Departmental Review Queue and Comments capture pages.
-            if (User.IsInRole("Departmental Representative") &&
-                !User.IsInRole("Property Manager") &&
-                !User.IsInRole("Property Managers") &&
-                !User.IsInRole("Finance Administrator") &&
-                !User.IsInRole("Area Manager") &&
-                !User.IsInRole("Area Managers") &&
-                !User.IsInRole("Back Office System Administrator") &&
-                !User.IsInRole("Super Administrators") &&
-                !User.IsInRole("Administrators") &&
-                !User.IsInRole("Support Admin"))
+            if (User.IsInRole(RealEstateRoles.DepartmentalRepresentative) &&
+                !RealEstateRoles.IsInAny(User, RealEstateRoles.PropertyOfficer, RealEstateRoles.PropertyManager,
+                    RealEstateRoles.FinanceAdministrator, RealEstateRoles.HeadOfDepartment, RealEstateRoles.EvaluationCommittee) &&
+                !RealEstateRoles.IsAdministrator(User))
             {
                 var action = RouteData.Values["action"]?.ToString();
                 if (action != "DepartmentalQueue" && action != "CaptureDepartmentalComment")
@@ -138,7 +133,7 @@ namespace C8.eServices.Mvc.Controllers
         // POST: RealEstateAdmin/AddCategory
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public ActionResult AddCategory(string key, string name, decimal tariffPerSqm)
+        public ActionResult AddCategory(string key, string name, decimal tariffPerSqm, decimal? escalationPercentage = null)
         {
             Initialise();
             if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(name))
@@ -161,6 +156,7 @@ namespace C8.eServices.Mvc.Controllers
                 Key = normalizedKey,
                 Name = name.Trim(),
                 TariffPerSqm = tariffPerSqm,
+                EscalationPercentage = escalationPercentage,
                 IsActive = true,
                 IsDeleted = false,
                 CreatedBySystemUserId = _systemUser?.Id,
@@ -179,7 +175,7 @@ namespace C8.eServices.Mvc.Controllers
         // POST: RealEstateAdmin/EditCategory
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public ActionResult EditCategory(int id, string name, decimal tariffPerSqm)
+        public ActionResult EditCategory(int id, string name, decimal tariffPerSqm, decimal? escalationPercentage = null)
         {
             Initialise();
             var category = db.RE_FacilityCategories.Find(id);
@@ -187,6 +183,7 @@ namespace C8.eServices.Mvc.Controllers
             {
                 category.Name = name.Trim();
                 category.TariffPerSqm = tariffPerSqm;
+                category.EscalationPercentage = escalationPercentage;
                 category.ModifiedDateTime = DateTime.Now;
                 category.ModifiedBySystemUserId = _systemUser?.Id;
 
@@ -386,7 +383,7 @@ namespace C8.eServices.Mvc.Controllers
                 .Where(a => a.Status.Key == StatusKeys.AwaitingApplicationFeeValidation && a.IsActive && !a.IsDeleted);
 
             var customer = db.Customers.FirstOrDefault(c => c.SystemUserId == _systemUser.Id);
-            if (customer != null && !User.IsInRole("Administrators") && !User.IsInRole("Back Office System Administrator") && !User.IsInRole("Super Administrators"))
+            if (customer != null && !RealEstateRoles.IsAdministrator(User))
             {
                 var assignedAppIds = db.RoundRobinQueues
                     .Where(q => q.ClerkId == customer.Id 
@@ -509,6 +506,9 @@ namespace C8.eServices.Mvc.Controllers
                 }
 
                 app.PaymentValidationComment = comment;
+                // DPRE-Q39: send the application back to the applicant to upload a valid proof of payment
+                var uploadStatus = db.Status.FirstOrDefault(s => s.Key == StatusKeys.AwaitingApplicationFeeUpload);
+                if (uploadStatus != null) app.StatusId = uploadStatus.Id;
                 app.ModifiedDateTime = DateTime.Now;
                 app.ModifiedBySystemUserId = _systemUser?.Id;
                 db.Entry(app).State = EntityState.Modified;
@@ -553,7 +553,7 @@ namespace C8.eServices.Mvc.Controllers
                 .Where(a => a.Status.Key == StatusKeys.AwaitingRiskAssessment && a.IsActive && !a.IsDeleted);
 
             var customer = db.Customers.FirstOrDefault(c => c.SystemUserId == _systemUser.Id);
-            if (customer != null && !User.IsInRole("Administrators") && !User.IsInRole("Back Office System Administrator") && !User.IsInRole("Super Administrators"))
+            if (customer != null && !RealEstateRoles.IsAdministrator(User))
             {
                 var assignedAppIds = db.RoundRobinQueues
                     .Where(q => q.ClerkId == customer.Id 
@@ -856,7 +856,7 @@ namespace C8.eServices.Mvc.Controllers
                 .Where(a => targetKeys.Contains(a.Status.Key) && a.IsActive && !a.IsDeleted);
 
             var customer = db.Customers.FirstOrDefault(c => c.SystemUserId == _systemUser.Id);
-            if (customer != null && !User.IsInRole("Administrators") && !User.IsInRole("Back Office System Administrator") && !User.IsInRole("Super Administrators"))
+            if (customer != null && !RealEstateRoles.IsAdministrator(User))
             {
                 var assignedAppIds = db.RoundRobinQueues
                     .Where(q => q.ClerkId == customer.Id 
@@ -1198,7 +1198,7 @@ namespace C8.eServices.Mvc.Controllers
                 .Where(a => a.Status.Key == StatusKeys.RePendingCommitteeOutcome && a.IsActive && !a.IsDeleted);
 
             var customer = db.Customers.FirstOrDefault(c => c.SystemUserId == _systemUser.Id);
-            if (customer != null && !User.IsInRole("Administrators") && !User.IsInRole("Back Office System Administrator") && !User.IsInRole("Super Administrators"))
+            if (customer != null && !RealEstateRoles.IsAdministrator(User))
             {
                 var assignedAppIds = db.RoundRobinQueues
                     .Where(q => q.ClerkId == customer.Id 
@@ -1335,7 +1335,7 @@ namespace C8.eServices.Mvc.Controllers
                 .Where(a => targetKeys.Contains(a.Status.Key) && a.IsActive && !a.IsDeleted);
 
             var customer = db.Customers.FirstOrDefault(c => c.SystemUserId == _systemUser.Id);
-            if (customer != null && !User.IsInRole("Administrators") && !User.IsInRole("Back Office System Administrator") && !User.IsInRole("Super Administrators"))
+            if (customer != null && !RealEstateRoles.IsAdministrator(User))
             {
                 var assignedAppIds = db.RoundRobinQueues
                     .Where(q => q.ClerkId == customer.Id 
@@ -2013,7 +2013,7 @@ namespace C8.eServices.Mvc.Controllers
         }
 
         // GET: RealEstateAdmin/ManageWorkflow
-        [Authorize(Roles = "Administrators, Back Office System Administrator, Area Manager, Property Manager")]
+        [RealEstateRoles(RealEstateRoles.PropertyManager, RealEstateRoles.EvaluationCommittee)]
         public ActionResult ManageWorkflow()
         {
             Initialise();
@@ -2031,9 +2031,9 @@ namespace C8.eServices.Mvc.Controllers
                 .OrderBy(u => u.FirstName)
                 .ToList();
 
-            // 3. Get all active committee members (System Users in the "Area Manager" or "Property Manager" roles)
+            // 3. Get all active committee members (System Users in the DPRE Evaluation Committee role)
             var committeeRoleIds = db.Roles
-                .Where(r => r.Name == "Area Manager" || r.Name == "Property Manager")
+                .Where(r => r.Name == RealEstateRoles.EvaluationCommittee)
                 .Select(r => r.Id)
                 .ToList();
 
@@ -2064,7 +2064,7 @@ namespace C8.eServices.Mvc.Controllers
         // POST: RealEstateAdmin/SaveDepartmentMapping
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [Authorize(Roles = "Administrators, Back Office System Administrator")]
+        [RealEstateRoles(RealEstateRoles.SystemAdministrator)]
         public ActionResult SaveDepartmentMapping(int departmentId, int? representativeSystemUserId, bool isActive)
         {
             Initialise();
@@ -2098,7 +2098,7 @@ namespace C8.eServices.Mvc.Controllers
         // POST: RealEstateAdmin/CreateCommitteeMember
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [Authorize(Roles = "Administrators, Back Office System Administrator")]
+        [RealEstateRoles(RealEstateRoles.SystemAdministrator)]
         public ActionResult CreateCommitteeMember(string firstName, string lastName, string userName, string emailAddress, string mobileNumber, string identificationNumber, string employeeNumber)
         {
             Initialise();
@@ -2151,6 +2151,8 @@ namespace C8.eServices.Mvc.Controllers
                         EmailAddress = emailAddress,
                         IsPasswordReset = false,
                         ServiceNo = employeeNumber,
+                        // Real Estate department, so the member can open the DPRE screens (and not EHC's).
+                        DepartmentId = DepartmentHelper.ResolveByKey(db, ApplicationEntityKeys.RealEstateDevelopment),
                         IsActive = true,
                         IsDeleted = false,
                         IsLocked = false,
@@ -2162,8 +2164,9 @@ namespace C8.eServices.Mvc.Controllers
                 var result = userManager.Create(user, defaultPassword);
                 if (result.Succeeded)
                 {
-                    // Add user to "Area Manager" role (used for Committee Members)
-                    identityManager.AddUserToRole(user.Id, "Area Manager");
+                    // Committee members get the DPRE Evaluation Committee role (DPRE-only; created by RE_DPRE_Role_Names.sql).
+                    var committeeRoleName = RealEstateRoles.CommitteeRoleForNewMembers(db);
+                    identityManager.AddUserToRole(user.Id, committeeRoleName);
 
                     // Create Customer profile
                     var defaultCustomerType = db.CustomerTypes.FirstOrDefault(c => c.Key == CustomerTypeKeys.Individual);
@@ -2192,7 +2195,7 @@ namespace C8.eServices.Mvc.Controllers
 
                     // Create ApplicationUserRole
                     var rcsApp = db.Applications.FirstOrDefault(x => x.Key == ApplicationKeys.RatesClearanceSystem);
-                    var role = db.Roles.FirstOrDefault(r => r.Name == "Area Manager");
+                    var role = db.Roles.FirstOrDefault(r => r.Name == committeeRoleName);
                     if (rcsApp != null && role != null)
                     {
                         var appUserRole = new ApplicationUserRole
@@ -2808,6 +2811,16 @@ namespace C8.eServices.Mvc.Controllers
             app.ModifiedBySystemUserId = _systemUser?.Id;
             db.Entry(app).State = EntityState.Modified;
             db.SaveChanges();
+
+            // DPRE UCXX: keep the lease register in step with the application workflow
+            try
+            {
+                UpsertLeaseFromApplication(app);
+            }
+            catch (Exception ex)
+            {
+                EventLogHelper.LogSystemError("Lease register update failed for application " + app.Id + ": " + ex.Message, LogTypeKeys.TryCatchException, ReferenceTypeKeys.ExceptionLog);
+            }
 
             MatchingHelper.AddHistoryLog(db, app.Id, _systemUser?.Id ?? 1, string.Format("Lease details captured. Category: {0}. Tenancy Number: {1}.", leaseCategory, app.UniqueTenancyLeaseNumber), MatchingHelper.HistoryEntity.RealEstate);
             TempData["SuccessMessage"] = string.Format("Lease details captured successfully. Tenancy Number: {0}.", app.UniqueTenancyLeaseNumber);

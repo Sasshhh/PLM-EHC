@@ -1,0 +1,201 @@
+@model C8.eServices.Mvc.Controllers.RealEstateAdminController.LeaseOnboardBatch
+@{
+    ViewBag.Title = "Onboard Existing Leases";
+    Layout = "~/Views/Shared/RCS_Layout.cshtml";
+    var today = DateTime.Today;
+}
+@Html.Partial("_RE_LeaseStyles")
+
+<div class="admin-container re-form">
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="alert alert-success"><i class="fa fa-check-circle"></i> @TempData["SuccessMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="alert alert-danger"><i class="fa fa-exclamation-circle"></i> @TempData["ErrorMessage"]</div>
+    }
+
+    <div class="admin-header-card">
+        <h1>Onboard Existing Leases</h1>
+        <p>Load leases that already exist in Archibus or a spreadsheet register into the lease register. Each row is checked with the same rules as Capture Lease, and nothing is saved until you confirm.</p>
+    </div>
+
+    @if (Model == null)
+    {
+        <div class="admin-card">
+            <div class="re-section-title">1. Get the template</div>
+            <p>The template has one column per lease field, in the same order as Capture Lease Details, with dropdowns for the lists. A register saved as .xlsx with the same column names as the current Master Data Report can also be uploaded as it is.</p>
+            <a class="btn-re-outline" id="btnTemplate" href="@Url.Action("LeaseOnboardingTemplate")"><i class="fa fa-download"></i> Download template (.xlsx)</a>
+        </div>
+
+        <div class="admin-card">
+            <div class="re-section-title">2. Upload the filled-in register</div>
+            @using (Html.BeginForm("OnboardLeases", "RealEstateAdmin", FormMethod.Post, new { enctype = "multipart/form-data", id = "frmOnboard" }))
+            {
+                @Html.AntiForgeryToken()
+                <div class="row">
+                    <div class="col-sm-6 form-group">
+                        <label for="registerFile" class="req">Lease register (.xlsx)</label>
+                        <input type="file" name="registerFile" id="registerFile" class="form-control" accept=".xlsx" />
+                    </div>
+                    <div class="col-sm-6 form-group">
+                        <label for="defaultCccId">CCA for rows without a CCA</label>
+                        @Html.DropDownList("defaultCccId", (SelectList)ViewBag.CCCList, "-- Leave blank --", new { @class = "form-control" })
+                        <small class="text-muted">Existing registers often have no CCA column. Pick one here if the whole file is for one area.</small>
+                    </div>
+                </div>
+                <button type="submit" class="btn-re-gold" id="btnCheckFile"><i class="fa fa-search"></i> Check file</button>
+            }
+        </div>
+    }
+    else
+    {
+        var ok = Model.Rows.Where(r => r.IsValid).ToList();
+        var bad = Model.Rows.Where(r => !r.IsValid).ToList();
+        var withNotes = ok.Count(r => r.Notes.Any());
+
+        <div class="admin-card">
+            <div class="re-section-title">3. Check the rows</div>
+            <p><strong>@Model.FileName</strong>, sheet <strong>@Model.SheetName</strong>: @Model.Rows.Count lease row(s) read.</p>
+            <div class="re-onboard-stats">
+                <div class="re-onboard-stat ok"><span>@ok.Count</span>ready to onboard</div>
+                <div class="re-onboard-stat bad"><span>@bad.Count</span>with problems (not imported)</div>
+                <div class="re-onboard-stat"><span>@withNotes</span>ready, with notes</div>
+                <div class="re-onboard-stat"><span>@Model.ColumnsFound.Count</span>columns matched</div>
+            </div>
+            @if (Model.ColumnsIgnored.Any())
+            {
+                <p class="text-muted" style="margin-top:10px;"><i class="fa fa-info-circle"></i> Columns not used: @string.Join(", ", Model.ColumnsIgnored)</p>
+            }
+        </div>
+
+        if (bad.Any())
+        {
+            <div class="admin-card">
+                <div class="re-section-title" style="color:#b91c1c;">Rows with problems</div>
+                <p class="text-muted">Fix these rows in the spreadsheet and upload them again. The other rows can be onboarded now.</p>
+                <table class="admin-table" id="tblOnboardErrors">
+                    <thead><tr><th>Row</th><th>Lease Ref</th><th>Tenant</th><th>Problem</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in bad.Take(300))
+                        {
+                            <tr>
+                                <td>@r.RowNumber</td>
+                                <td style="font-weight:700;">@r.Lease.LeaseReferenceNumber</td>
+                                <td>@r.Lease.TenantName</td>
+                                <td>@foreach (var e in r.Errors) { <div class="text-danger">@e</div> }</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (bad.Count > 300) { <p class="text-muted">Showing the first 300 of @bad.Count rows with problems.</p> }
+            </div>
+        }
+
+        <div class="admin-card">
+            <div class="re-section-title">Ready to onboard</div>
+            @if (!ok.Any())
+            {
+                <div style="text-align:center; padding:30px; color:#64748b;">No rows are ready. Fix the problems above and upload the file again.</div>
+            }
+            else
+            {
+                <table class="admin-table" id="tblOnboardReady">
+                    <thead><tr><th>Row</th><th>Lease Ref</th><th>Tenant</th><th>CCA</th><th>Classification</th><th>End Date</th><th>Status</th><th>Notes</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in ok.Take(300))
+                        {
+                            var l = r.Lease;
+                            var st = C8.eServices.Mvc.Models.RE_LeaseLookups.DeriveDashboardStatus(l, today);
+                            var end = l.LeaseTerminationDate ?? l.LeaseEndDate;
+                            <tr>
+                                <td>@r.RowNumber</td>
+                                <td style="font-weight:700;">@(string.IsNullOrEmpty(l.LeaseReferenceNumber) ? "(new number)" : l.LeaseReferenceNumber)</td>
+                                <td>@l.TenantName</td>
+                                <td>@(string.IsNullOrEmpty(l.Cca) ? "-" : l.Cca)</td>
+                                <td>@l.LeaseClassification</td>
+                                <td>@(l.LeaseIndefinite ? "Indefinite" : (end.HasValue ? end.Value.ToString("yyyy/MM/dd") : "-"))</td>
+                                <td><span class="re-status re-status-@st.Replace(" ", "")">@st</span></td>
+                                <td><small style="color:#64748b;">@string.Join(" ", r.Notes)</small></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                if (ok.Count > 300) { <p class="text-muted">Showing the first 300 of @ok.Count rows. All @ok.Count will be onboarded.</p> }
+            }
+        </div>
+
+        <div class="admin-card" style="display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
+            @using (Html.BeginForm("CancelOnboardLeases", "RealEstateAdmin", FormMethod.Post, new { style = "display:inline;" }))
+            {
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn-re-outline" id="btnCancelOnboard">Cancel</button>
+            }
+            @if (ok.Any())
+            {
+                <button type="button" class="btn-re-gold" id="btnOnboard"><i class="fa fa-check"></i> Onboard @ok.Count lease@(ok.Count == 1 ? "" : "s")</button>
+            }
+        </div>
+
+        if (ok.Any())
+        {
+            using (Html.BeginForm("ConfirmOnboardLeases", "RealEstateAdmin", FormMethod.Post, new { id = "frmConfirmOnboard" }))
+            {
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="token" value="@Model.Token" />
+                <div class="modal fade" id="confirmOnboardModal" tabindex="-1" role="dialog" aria-labelledby="confirmOnboardLabel">
+                    <div class="modal-dialog" role="document">
+                        <div class="modal-content" style="border-radius:12px; overflow:hidden;">
+                            <div class="modal-header">
+                                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                                <h4 class="modal-title" id="confirmOnboardLabel">Confirm lease records</h4>
+                            </div>
+                            <div class="modal-body">Are you sure you want to confirm these @ok.Count lease record@(ok.Count == 1 ? "" : "s")?@(bad.Any() ? " The " + bad.Count + " row(s) with problems will not be imported." : "")</div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn-re-outline" data-dismiss="modal">No</button>
+                                <button type="submit" class="btn-re-gold" id="btnConfirmOnboard">Yes, I am sure</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        }
+    }
+</div>
+
+<style>
+    .re-onboard-stats { display: flex; gap: 12px; flex-wrap: wrap; }
+    .re-onboard-stat { flex: 1 1 150px; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; color: #475569; font-size: 13px; background: #f8fafc; }
+    .re-onboard-stat span { display: block; font-size: 26px; font-weight: 700; color: #0f172a; }
+    .re-onboard-stat.ok span { color: #15803d; }
+    .re-onboard-stat.bad span { color: #b91c1c; }
+</style>
+
+<script>
+    (function () {
+        var check = document.getElementById('frmOnboard');
+        if (check) {
+            check.addEventListener('submit', function (e) {
+                var f = document.getElementById('registerFile');
+                if (!f.files.length) { e.preventDefault(); alertBox('Select the filled-in lease register (.xlsx) to upload.'); return; }
+                if (!/\.xlsx$/i.test(f.files[0].name)) { e.preventDefault(); alertBox('Upload an Excel .xlsx file. Save an older .xls register as .xlsx first.'); return; }
+                var b = document.getElementById('btnCheckFile'); b.disabled = true; b.innerHTML = 'Checking...';
+            });
+        }
+        function alertBox(msg) {
+            var box = document.getElementById('onboardClientError');
+            if (!box) { box = document.createElement('div'); box.id = 'onboardClientError'; box.className = 'alert alert-danger'; check.insertBefore(box, check.firstChild); }
+            box.textContent = msg;
+        }
+        var go = document.getElementById('btnOnboard');
+        if (go) { go.addEventListener('click', function () { $('#confirmOnboardModal').modal('show'); }); }
+        var yes = document.getElementById('btnConfirmOnboard');
+        if (yes) {
+            yes.addEventListener('click', function () {
+                this.disabled = true; this.innerHTML = 'Saving...';
+                document.getElementById('frmConfirmOnboard').submit();
+            });
+        }
+    })();
+</script>
