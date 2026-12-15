@@ -99,8 +99,11 @@ namespace C8.eServices.Mvc.Filters
 
                 using (var db = new eServicesDbContext())
                 {
-                    var user = db.SystemUsers.FirstOrDefault(u => u.UserName == username);
-                    return user?.Id;
+                    // D013: some user names have several SystemUsers rows; only one is linked to the login
+                    // (AspNetUsers.SystemUserId). Use that one, and fall back to the newest row.
+                    var linkedId = db.Users.Where(u => u.UserName == username).Select(u => (int?)u.SystemUserId).FirstOrDefault();
+                    if (linkedId != null && linkedId.Value != 0) return linkedId;
+                    return db.SystemUsers.Where(u => u.UserName == username).OrderByDescending(u => u.Id).Select(u => (int?)u.Id).FirstOrDefault();
                 }
             }
             catch (Exception)

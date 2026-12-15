@@ -19,7 +19,6 @@ using C8.eServices.Mvc.Helpers;
 using C8.eServices.Mvc.Keys;
 using C8.eServices.Mvc.Models;
 using C8.eServices.Mvc.ViewModels;
-using Ionic.Zip;
 using Microsoft.AspNet.Identity;
 using Microsoft.AspNet.Identity.EntityFramework;
 using Microsoft.Owin.Security.DataProtection;

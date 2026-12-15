@@ -1,4 +1,4 @@
-@model C8.eServices.Mvc.ViewModels.DepartmentsApprovalViewModel
+﻿@model C8.eServices.Mvc.ViewModels.DepartmentsApprovalViewModel
 @using C8.eServices.Mvc.Keys
 @{
     Layout = "~/Views/Shared/RCS_Layout.cshtml";
@@ -133,7 +133,7 @@
                         </div>
                     </div>
 
-                    <div id="rejectReasonDiv" style="display:none;">
+                    <div id="rejectReasonDiv" style="display:block;">
                         <div class="form-group">
                             @Html.Label("Comments / Reason", htmlAttributes: new { @class = "control-label col-md-2" })
                             <div class="col-md-6">
@@ -144,10 +144,10 @@
                 </div>
 
                 <br />
-                <div class="col-md-offset-2">
-                    <button type="button" id="btnSubmitReview" class="btn btn-success" onclick="clickSubmit()">Submit Review</button>
+                <div class="ehc-actions">
+                    <button type="button" id="btnSubmitReview" class="button1" onclick="clickSubmit()">Submit Review</button>
                     &nbsp;
-                    @Html.ActionLink("Cancel", "PropertyLeaseApplicationTerminations", "PropertyLeaseApplication", null, new { @class = "btn btn-default" })
+                    @Html.ActionLink("Cancel", "PropertyLeaseApplicationTerminations", "PropertyLeaseApplication", null, new { @class = "button1 button1-secondary" })
                     <br /><br /><br />
                 </div>
             }
@@ -172,8 +172,8 @@
                 var comment = document.getElementById('RejectComment').value;
                 if (statuskey === '') {
                     swal("Error", "Please select an action", "warning");
-                } else if (statuskey === '@RCSActionTypeKeys.Rejected' && (comment == null || comment === '')) {
-                    swal("Error", "Please enter reason for not supporting termination", "warning");
+                } else if (comment == null || comment.trim() === "") {
+                    swal("Error", "A reason/comment is required for every outcome (BR05)", "warning");
                 } else {
                     document.getElementById('csoReviewForm').submit();
                 }
@@ -187,7 +187,7 @@
             if (selectedValue === '@RCSActionTypeKeys.Rejected') {
                 $('#rejectReasonDiv').show();
             } else {
-                $('#rejectReasonDiv').hide();
+                $('#rejectReasonDiv').show(); // BR05: reason always required
             }
         });
     });

@@ -215,7 +215,9 @@ namespace C8.eServices.Mvc.Controllers
                                 DepartmentsApprovalsController dac = new DepartmentsApprovalsController();
                                 PropertyLeaseApplicationController cc = new PropertyLeaseApplicationController();
                                 
-                                if (RcsApplication.Status.Key == StatusKeys.ReuploadApplicationDocs)
+                                // Co-tenant (UC03, SDS v0.15): the application only moves on once the required co-tenant documents are uploaded.
+                                if (RcsApplication.Status.Key == StatusKeys.ReuploadApplicationDocs
+                                    && !MatchingHelper.IsCoTenantDocumentMissing(_context, RcsApplication.Id))
                                 {
                                     if (RcsApplication.PurchaserTypeId == 1)
                                     {
@@ -1110,7 +1112,9 @@ namespace C8.eServices.Mvc.Controllers
                                     var Result = DA.ActivityTrackerAudit(RcsApplication.Id, ActivityTrackerMessage, customerId);
 
                                 }
-                                if (RcsApplication.Status.Key == StatusKeys.ReuploadApplicationDocs)
+                                // Co-tenant (UC03, SDS v0.15): the application only moves on once the required co-tenant documents are uploaded.
+                                if (RcsApplication.Status.Key == StatusKeys.ReuploadApplicationDocs
+                                    && !MatchingHelper.IsCoTenantDocumentMissing(_context, RcsApplication.Id))
                                 {
                                     DepartmentsApprovalsController dac = new DepartmentsApprovalsController();
                                     var docresult = dac.CaptureDocChecker(RcsApplication.Id);
@@ -1375,7 +1379,7 @@ namespace C8.eServices.Mvc.Controllers
                                     _context.PLMApplicationHistortyLogs.Add(RCSHistoryLog);
                                     _context.SaveChanges();
 
-                                    Session["DepositPaidDocSession"] = string.Format($"Document uploaded successfully for application reference ,{RcsApplication.ApplicationReferenceNumber}");
+                                    Session["DepositPaidDocSession"] = string.Format($"Document uploaded successfully for application reference {RcsApplication.ApplicationReferenceNumber}");
                                 }
                             }
 
