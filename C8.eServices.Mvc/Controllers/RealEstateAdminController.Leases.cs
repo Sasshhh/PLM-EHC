@@ -18,14 +18,14 @@ namespace C8.eServices.Mvc.Controllers
 
         private static readonly string[] LeaseAdminRoles =
         {
-            "Property Officer", "Property Manager", "Property Managers", "Back Office System Administrator",
+            RealEstateRoles.PropertyOfficer, RealEstateRoles.PropertyManager, RealEstateRoles.SystemAdministrator,
             "Super Administrators", "Administrators", "Support Admin"
         };
 
         /// <summary>
         /// The controller is [AllowAnonymous], so lease pages check sign-in and role themselves.
-        /// UCXX actor confirmed 26 Nov 2026 as "Property Officer" (role added by DatabaseScripts/RE_PropertyOfficer_Role.sql);
-        /// Property Managers and admin roles keep access.
+        /// UCXX actor confirmed 26 Nov 2026 as the Property Officer (role "DPRE Property Officer", DatabaseScripts/RE_DPRE_Role_Names.sql);
+        /// the DPRE Property Manager and admin roles keep access.
         /// </summary>
         private ActionResult EnsureLeaseAdmin()
         {

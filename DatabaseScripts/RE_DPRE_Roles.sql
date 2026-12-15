@@ -1,4 +1,5 @@
 -- DPRE (Real Estate) roles, 27 Nov 2026.
+-- 15 Dec 2026: the fallback to Back Office System Administrator / Area Manager is gone. Run RE_DPRE_Role_Names.sql for the full DPRE role set.
 -- Adds the DPRE Head of Department and DPRE Evaluation Committee roles.
 --   * Final authorisation and PTO authorisation go to "DPRE Head of Department" once someone has that role.
 --     Until then they keep going to Back Office System Administrator.
@@ -21,5 +22,5 @@ IF NOT EXISTS (SELECT 1 FROM dbo.AspNetRoles WHERE Name = 'DPRE Evaluation Commi
 
 SELECT Name, (SELECT COUNT(*) FROM dbo.AspNetUserRoles ur WHERE ur.RoleId = r.Id) AS Members
 FROM dbo.AspNetRoles r
-WHERE Name IN ('Property Officer', 'DPRE Head of Department', 'DPRE Evaluation Committee');
+WHERE Name LIKE 'DPRE %';
 GO

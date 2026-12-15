@@ -1,5 +1,7 @@
+using System;
 using System.Linq;
 using System.Security.Principal;
+using System.Web.Mvc;
 using C8.eServices.Mvc.DataAccessLayer;
 using C8.eServices.Mvc.Keys;
 
@@ -7,36 +9,67 @@ namespace C8.eServices.Mvc.Helpers
 {
     /// <summary>
     /// Real Estate (DPRE) role names in one place.
-    /// Decided with Sash 7 Dec 2026 (replaces the 27 Nov decision): the Property Officer is the SDS "Property/LED Officer"
-    /// and does Lease Administration (UCXX lease register, capture, waiting list, capture for an applicant). The
-    /// Property Manager keeps all the application work (assessment, risk assessment, reviews, lease agreements, PTO,
-    /// unit configuration, workflow, inspections). Property Officer is NOT an alias of the EHC Property Manager (= CEO) role.
-    /// The DPRE Head of Department and DPRE Evaluation Committee roles take over from the borrowed roles
-    /// (Back Office System Administrator, Area Manager) as soon as they have members; until then the old roles still work.
+    ///
+    /// Rule (Sash, 15 Dec 2026): a role name is never shared between systems. Every DPRE business role starts with
+    /// "DPRE " and is used by DPRE only, so an EHC role (Property Manager = CEO, Area Manager, Finance Administrator,
+    /// Back Office System Administrator, ...) never opens a DPRE screen or receives a DPRE task, and a DPRE role never
+    /// opens an EHC screen. DatabaseScripts/RE_DPRE_Role_Names.sql creates these roles and moves Real Estate users
+    /// off the shared names.
+    ///
+    /// Duties (decided with Sash 7 Dec 2026): the Property Officer is the SDS "Property/LED Officer" and does Lease
+    /// Administration (UCXX lease register, capture, waiting list, capture for an applicant). The Property Manager keeps
+    /// all application work (assessment, risk assessment, reviews, lease agreements, PTO, unit configuration, workflow,
+    /// inspections) and may also do Lease Administration.
+    ///
+    /// The only names DPRE still accepts from outside are the platform IT administrators (Super Administrators,
+    /// Administrators, Support Admin): they look after the whole site, not one system's business.
     /// </summary>
     public static class RealEstateRoles
     {
-        public const string PropertyOfficer = "Property Officer";
+        public const string PropertyOfficer = "DPRE Property Officer";
+        public const string PropertyManager = "DPRE Property Manager";
+        public const string FinanceAdministrator = "DPRE Finance Administrator";
+        public const string DepartmentalRepresentative = "DPRE Departmental Representative";
         public const string HeadOfDepartment = "DPRE Head of Department";
         public const string EvaluationCommittee = "DPRE Evaluation Committee";
-        public const string FinanceAdministrator = "Finance Administrator";
-        public const string DepartmentalRepresentative = "Departmental Representative";
+        public const string SystemAdministrator = "DPRE System Administrator";
+        public const string PropertyFacilitiesManager = "DPRE Property & Facilities Manager";
+        public const string Caretaker = "DPRE Caretaker";
 
-        /// <summary>Roles allowed to do Real Estate "Property Manager" (application) work, in routing order.</summary>
-        public static readonly string[] PropertyManagerWork = { "Property Manager", "Property Managers" };
-        /// <summary>Roles allowed to do Lease Administration (UCXX and the lease admin screens).</summary>
-        public static readonly string[] LeaseAdministrationWork = { PropertyOfficer, "Property Manager", "Property Managers" };
-        public static readonly string[] HeadOfDepartmentWork = { HeadOfDepartment, "Back Office System Administrator" };
-        public static readonly string[] CommitteeWork = { EvaluationCommittee, "Area Manager", "Area Managers" };
+        /// <summary>Platform IT administrators (whole site, every department).</summary>
+        public static readonly string[] PlatformAdministrators = { "Super Administrators", "Administrators", "Support Admin" };
+
+        /// <summary>Every DPRE role, for menus and the "is this a DPRE official" checks.</summary>
+        public static readonly string[] All =
+        {
+            PropertyOfficer, PropertyManager, FinanceAdministrator, DepartmentalRepresentative,
+            HeadOfDepartment, EvaluationCommittee, SystemAdministrator, PropertyFacilitiesManager, Caretaker
+        };
+
+        public static readonly string[] PropertyManagerWork = { PropertyManager };
+        public static readonly string[] LeaseAdministrationWork = { PropertyOfficer, PropertyManager };
+        public static readonly string[] HeadOfDepartmentWork = { HeadOfDepartment };
+        public static readonly string[] CommitteeWork = { EvaluationCommittee };
+
+        public static bool IsInAny(IPrincipal user, params string[] roles)
+        {
+            return user != null && roles != null && roles.Any(user.IsInRole);
+        }
+
+        /// <summary>DPRE System Administrator or a platform IT administrator.</summary>
+        public static bool IsAdministrator(IPrincipal user)
+        {
+            return user != null && (user.IsInRole(SystemAdministrator) || PlatformAdministrators.Any(user.IsInRole));
+        }
 
         public static bool CanDoPropertyManagerWork(IPrincipal user)
         {
-            return user != null && PropertyManagerWork.Any(user.IsInRole);
+            return IsInAny(user, PropertyManagerWork);
         }
 
         public static bool CanDoLeaseAdministration(IPrincipal user)
         {
-            return user != null && LeaseAdministrationWork.Any(user.IsInRole);
+            return IsInAny(user, LeaseAdministrationWork);
         }
 
         /// <summary>
@@ -48,13 +81,46 @@ namespace C8.eServices.Mvc.Helpers
             if (responsibilityTypeKey == ResponsibilityTypeKeys.RealEstateRiskAssessment) return PropertyManagerWork;
             if (responsibilityTypeKey == ResponsibilityTypeKeys.RealEstateCommitteeReview) return CommitteeWork;
             if (responsibilityTypeKey == ResponsibilityTypeKeys.RealEstateHODAuthorisation) return HeadOfDepartmentWork;
-            return new[] { "Back Office System Administrator" };
+            return new[] { SystemAdministrator };
         }
 
-        /// <summary>The role new committee members get: the DPRE role once it exists in the database, otherwise Area Manager.</summary>
+        /// <summary>The role new committee members get.</summary>
         public static string CommitteeRoleForNewMembers(eServicesDbContext db)
         {
-            return db.Roles.Any(r => r.Name == EvaluationCommittee) ? EvaluationCommittee : "Area Manager";
+            return EvaluationCommittee;
+        }
+    }
+
+    /// <summary>
+    /// Role check for Real Estate actions. The Real Estate controllers are [AllowAnonymous] (public applicant pages),
+    /// which makes MVC skip every [Authorize(Roles = ...)] on their actions, so staff-only actions use this instead.
+    /// Signed-out visitors go to the login page; signed-in users without one of the roles get 403.
+    /// DPRE System Administrator and platform IT administrators are always allowed.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
+    public class RealEstateRolesAttribute : ActionFilterAttribute
+    {
+        private readonly string[] _roles;
+
+        public RealEstateRolesAttribute(params string[] roles)
+        {
+            _roles = roles ?? new string[0];
+        }
+
+        public override void OnActionExecuting(ActionExecutingContext filterContext)
+        {
+            var user = filterContext.HttpContext.User;
+            if (user == null || user.Identity == null || !user.Identity.IsAuthenticated)
+            {
+                filterContext.Result = new HttpUnauthorizedResult();
+                return;
+            }
+            if (RealEstateRoles.IsAdministrator(user) || RealEstateRoles.IsInAny(user, _roles))
+            {
+                base.OnActionExecuting(filterContext);
+                return;
+            }
+            filterContext.Result = new HttpStatusCodeResult(403, "This Real Estate screen needs a DPRE role.");
         }
     }
 }

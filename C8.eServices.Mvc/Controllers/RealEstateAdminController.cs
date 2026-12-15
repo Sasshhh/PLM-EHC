@@ -33,19 +33,10 @@ namespace C8.eServices.Mvc.Controllers
 
             // Smart role restriction: if the user only has the Departmental Representative role,
             // restrict their access strictly to the Departmental Review Queue and Comments capture pages.
-            if (User.IsInRole("Departmental Representative") &&
-                !User.IsInRole(RealEstateRoles.PropertyOfficer) &&
-                !User.IsInRole(RealEstateRoles.HeadOfDepartment) &&
-                !User.IsInRole(RealEstateRoles.EvaluationCommittee) &&
-                !User.IsInRole("Property Manager") &&
-                !User.IsInRole("Property Managers") &&
-                !User.IsInRole("Finance Administrator") &&
-                !User.IsInRole("Area Manager") &&
-                !User.IsInRole("Area Managers") &&
-                !User.IsInRole("Back Office System Administrator") &&
-                !User.IsInRole("Super Administrators") &&
-                !User.IsInRole("Administrators") &&
-                !User.IsInRole("Support Admin"))
+            if (User.IsInRole(RealEstateRoles.DepartmentalRepresentative) &&
+                !RealEstateRoles.IsInAny(User, RealEstateRoles.PropertyOfficer, RealEstateRoles.PropertyManager,
+                    RealEstateRoles.FinanceAdministrator, RealEstateRoles.HeadOfDepartment, RealEstateRoles.EvaluationCommittee) &&
+                !RealEstateRoles.IsAdministrator(User))
             {
                 var action = RouteData.Values["action"]?.ToString();
                 if (action != "DepartmentalQueue" && action != "CaptureDepartmentalComment")
@@ -392,7 +383,7 @@ namespace C8.eServices.Mvc.Controllers
                 .Where(a => a.Status.Key == StatusKeys.AwaitingApplicationFeeValidation && a.IsActive && !a.IsDeleted);
 
             var customer = db.Customers.FirstOrDefault(c => c.SystemUserId == _systemUser.Id);
-            if (customer != null && !User.IsInRole("Administrators") && !User.IsInRole("Back Office System Administrator") && !User.IsInRole("Super Administrators"))
+            if (customer != null && !RealEstateRoles.IsAdministrator(User))
             {
                 var assignedAppIds = db.RoundRobinQueues
                     .Where(q => q.ClerkId == customer.Id 
@@ -562,7 +553,7 @@ namespace C8.eServices.Mvc.Controllers
                 .Where(a => a.Status.Key == StatusKeys.AwaitingRiskAssessment && a.IsActive && !a.IsDeleted);
 
             var customer = db.Customers.FirstOrDefault(c => c.SystemUserId == _systemUser.Id);
-            if (customer != null && !User.IsInRole("Administrators") && !User.IsInRole("Back Office System Administrator") && !User.IsInRole("Super Administrators"))
+            if (customer != null && !RealEstateRoles.IsAdministrator(User))
             {
                 var assignedAppIds = db.RoundRobinQueues
                     .Where(q => q.ClerkId == customer.Id 
@@ -865,7 +856,7 @@ namespace C8.eServices.Mvc.Controllers
                 .Where(a => targetKeys.Contains(a.Status.Key) && a.IsActive && !a.IsDeleted);
 
             var customer = db.Customers.FirstOrDefault(c => c.SystemUserId == _systemUser.Id);
-            if (customer != null && !User.IsInRole("Administrators") && !User.IsInRole("Back Office System Administrator") && !User.IsInRole("Super Administrators"))
+            if (customer != null && !RealEstateRoles.IsAdministrator(User))
             {
                 var assignedAppIds = db.RoundRobinQueues
                     .Where(q => q.ClerkId == customer.Id 
@@ -1207,7 +1198,7 @@ namespace C8.eServices.Mvc.Controllers
                 .Where(a => a.Status.Key == StatusKeys.RePendingCommitteeOutcome && a.IsActive && !a.IsDeleted);
 
             var customer = db.Customers.FirstOrDefault(c => c.SystemUserId == _systemUser.Id);
-            if (customer != null && !User.IsInRole("Administrators") && !User.IsInRole("Back Office System Administrator") && !User.IsInRole("Super Administrators"))
+            if (customer != null && !RealEstateRoles.IsAdministrator(User))
             {
                 var assignedAppIds = db.RoundRobinQueues
                     .Where(q => q.ClerkId == customer.Id 
@@ -1344,7 +1335,7 @@ namespace C8.eServices.Mvc.Controllers
                 .Where(a => targetKeys.Contains(a.Status.Key) && a.IsActive && !a.IsDeleted);
 
             var customer = db.Customers.FirstOrDefault(c => c.SystemUserId == _systemUser.Id);
-            if (customer != null && !User.IsInRole("Administrators") && !User.IsInRole("Back Office System Administrator") && !User.IsInRole("Super Administrators"))
+            if (customer != null && !RealEstateRoles.IsAdministrator(User))
             {
                 var assignedAppIds = db.RoundRobinQueues
                     .Where(q => q.ClerkId == customer.Id 
@@ -2022,7 +2013,7 @@ namespace C8.eServices.Mvc.Controllers
         }
 
         // GET: RealEstateAdmin/ManageWorkflow
-        [Authorize(Roles = "Administrators, Back Office System Administrator, Area Manager, Property Manager")]
+        [RealEstateRoles(RealEstateRoles.PropertyManager, RealEstateRoles.EvaluationCommittee)]
         public ActionResult ManageWorkflow()
         {
             Initialise();
@@ -2040,9 +2031,9 @@ namespace C8.eServices.Mvc.Controllers
                 .OrderBy(u => u.FirstName)
                 .ToList();
 
-            // 3. Get all active committee members (System Users in the "Area Manager" or "Property Manager" roles)
+            // 3. Get all active committee members (System Users in the DPRE Evaluation Committee role)
             var committeeRoleIds = db.Roles
-                .Where(r => r.Name == RealEstateRoles.EvaluationCommittee || r.Name == "Area Manager" || r.Name == "Property Manager")
+                .Where(r => r.Name == RealEstateRoles.EvaluationCommittee)
                 .Select(r => r.Id)
                 .ToList();
 
@@ -2073,7 +2064,7 @@ namespace C8.eServices.Mvc.Controllers
         // POST: RealEstateAdmin/SaveDepartmentMapping
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [Authorize(Roles = "Administrators, Back Office System Administrator")]
+        [RealEstateRoles(RealEstateRoles.SystemAdministrator)]
         public ActionResult SaveDepartmentMapping(int departmentId, int? representativeSystemUserId, bool isActive)
         {
             Initialise();
@@ -2107,7 +2098,7 @@ namespace C8.eServices.Mvc.Controllers
         // POST: RealEstateAdmin/CreateCommitteeMember
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [Authorize(Roles = "Administrators, Back Office System Administrator")]
+        [RealEstateRoles(RealEstateRoles.SystemAdministrator)]
         public ActionResult CreateCommitteeMember(string firstName, string lastName, string userName, string emailAddress, string mobileNumber, string identificationNumber, string employeeNumber)
         {
             Initialise();
@@ -2160,6 +2151,8 @@ namespace C8.eServices.Mvc.Controllers
                         EmailAddress = emailAddress,
                         IsPasswordReset = false,
                         ServiceNo = employeeNumber,
+                        // Real Estate department, so the member can open the DPRE screens (and not EHC's).
+                        DepartmentId = DepartmentHelper.ResolveByKey(db, ApplicationEntityKeys.RealEstateDevelopment),
                         IsActive = true,
                         IsDeleted = false,
                         IsLocked = false,
@@ -2171,7 +2164,7 @@ namespace C8.eServices.Mvc.Controllers
                 var result = userManager.Create(user, defaultPassword);
                 if (result.Succeeded)
                 {
-                    // Committee members get the DPRE Evaluation Committee role once it exists, otherwise Area Manager.
+                    // Committee members get the DPRE Evaluation Committee role (DPRE-only; created by RE_DPRE_Role_Names.sql).
                     var committeeRoleName = RealEstateRoles.CommitteeRoleForNewMembers(db);
                     identityManager.AddUserToRole(user.Id, committeeRoleName);
 

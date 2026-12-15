@@ -16,8 +16,7 @@ namespace C8.eServices.Mvc.Controllers
     {
         private bool CanManageWaitingList()
         {
-            return RealEstateRoles.CanDoLeaseAdministration(User) || User.IsInRole("Back Office System Administrator") ||
-                   User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin");
+            return RealEstateRoles.CanDoLeaseAdministration(User) || RealEstateRoles.IsAdministrator(User);
         }
 
         // GET: RealEstateAdmin/WaitingList

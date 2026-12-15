@@ -33,8 +33,7 @@ namespace C8.eServices.Mvc.Controllers
         private bool CanCaptureOnBehalf()
         {
             return User != null && User.Identity.IsAuthenticated &&
-                   (RealEstateRoles.CanDoLeaseAdministration(User) || User.IsInRole("Back Office System Administrator") ||
-                    User.IsInRole("Super Administrators") || User.IsInRole("Administrators") || User.IsInRole("Support Admin"));
+                   (RealEstateRoles.CanDoLeaseAdministration(User) || RealEstateRoles.IsAdministrator(User));
         }
 
         /// <summary>Called at the end of Initialise(): switches the current applicant to the one the official is capturing for.</summary>
