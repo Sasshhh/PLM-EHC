@@ -6905,7 +6905,7 @@ namespace C8.eServices.Mvc.Controllers
                 };
 
                 CultureInfo za = new CultureInfo("en-ZA");
-                ViewBag.DepositAmount = context.ApplicantUnits.FirstOrDefault(r => r.PropertyLeaseApplicationId == id).OutstandingDepopsitAmount.ToString("C", za);
+                ViewBag.DepositAmount = MatchingHelper.Rand(context.ApplicantUnits.FirstOrDefault(r => r.PropertyLeaseApplicationId == id).OutstandingDepopsitAmount);
 
                 ViewBag.CustomerModel = obj;
                 ViewBag.CustomerTypeId = new SelectList(context.Status.Include(x => x.StatusType).Where(x => x.StatusType.Key == StatusTypeKeys.DocumentUpload).ToList(), "Key", "Name");
@@ -11024,6 +11024,22 @@ Activating your billing account and debit order mandate is required before occup
             return null;
         }
 
+        /// <summary>
+        /// D063: the posted Capture form as JSON (name -> values), without the anti-forgery token, so the form
+        /// can be refilled after a server-side check sends the applicant back to it.
+        /// </summary>
+        private static string CaptureFormState(System.Collections.Specialized.NameValueCollection form)
+        {
+            var state = new Dictionary<string, string[]>();
+            if (form == null) return null;
+            foreach (string key in form.AllKeys)
+            {
+                if (string.IsNullOrEmpty(key) || key == "__RequestVerificationToken") continue;
+                state[key] = form.GetValues(key);
+            }
+            return JsonConvert.SerializeObject(state);
+        }
+
         #region Capture
         [HttpPost]
         public ActionResult Capture(CaptureViewModel capture, string TransferInformationSellingPrice, bool? ApplicantJointId, bool SecondApplicantBool, string ParkingRequired)
@@ -11072,6 +11088,8 @@ Activating your billing account and debit order mandate is required before occup
                     {
                         TempData["BR01Title"] = "Co-Tenant details incomplete";
                         TempData["BR01Message"] = coTenantError;
+                        // D063: keep what the applicant typed, so the Capture form comes back filled in.
+                        TempData["CaptureFormState"] = CaptureFormState(Request.Form);
                         return RedirectToAction("Capture");
                     }
                     ////PLA.BType = (int)capture.PropertyLeaseApplication.BType;
@@ -15552,7 +15570,8 @@ Activating your billing account and debit order mandate is required before occup
                             _context.SaveChanges();
                         }
                         var custmusers = db.Customers.FirstOrDefault(x => x.Id == Customer.Id);
-                        var ActivityTrackerMessage = db.ActivityTrackerMessages.FirstOrDefault(x => x.Key == ActivityTrackerMessageKeys.EvictionCommitteeActionsTermination).Description.ToString();
+                        // D066: a normal move-out, not an eviction.
+                        var ActivityTrackerMessage = "Tenant vacated the unit; move-out confirmed: " + LeaseApplication.LeaseReferenceNo;
                         MatchingHelper.ActivityTrackerAudit(db, LeaseApplication.PropertyLeaseApplicationId, ActivityTrackerMessage, custmusers.Id);
 
                         //                      1      2       3     4     5       6      7      8      9      10     11     12     13     14     15   16  17     18   19

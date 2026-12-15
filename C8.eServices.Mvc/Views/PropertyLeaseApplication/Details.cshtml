@@ -1295,12 +1295,12 @@
                                                 <div class="form-group">
                                                     @Html.LabelFor(model => model.PropertyLeaseApplication.GrossIncome, htmlAttributes: new { @class = "control-label col-md-2" })
                                                     <div class="col-md-2">
-                                                        @Html.EditorFor(model => model.PropertyLeaseApplication.GrossIncome, new { htmlAttributes = new { @class = "form-control", @readonly = "readonly" } })
+                                                        @Html.TextBox("PropertyLeaseApplication.GrossIncome", Model.PropertyLeaseApplication.GrossIncome == null ? "" : Model.PropertyLeaseApplication.GrossIncome.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), new { @class = "form-control", @readonly = "readonly" })
                                                         @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.GrossIncome, "", new { @class = "text-danger" })
                                                     </div>
                                                     @Html.LabelFor(model => model.PropertyLeaseApplication.NetIncome, htmlAttributes: new { @class = "control-label col-md-2" })
                                                     <div class="col-md-2">
-                                                        @Html.EditorFor(model => model.PropertyLeaseApplication.NetIncome, new { htmlAttributes = new { @class = "form-control", @readonly = "readonly" } })
+                                                        @Html.TextBox("PropertyLeaseApplication.NetIncome", Model.PropertyLeaseApplication.NetIncome == null ? "" : Model.PropertyLeaseApplication.NetIncome.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), new { @class = "form-control", @readonly = "readonly" })
                                                         @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.NetIncome, "", new { @class = "text-danger" })
                                                     </div>
                                                 </div>
@@ -1330,17 +1330,17 @@
                                                     <div class="form-group">
                                                         @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppGrossIncome, htmlAttributes: new { @class = "control-label col-md-2" })
                                                         <div class="col-md-2">
-                                                            @Html.EditorFor(model => model.PropertyLeaseApplication.SecAppGrossIncome, new { htmlAttributes = new { @class = "form-control", @readonly = "readonly" } })
+                                                            @Html.TextBox("PropertyLeaseApplication.SecAppGrossIncome", Model.PropertyLeaseApplication.SecAppGrossIncome == null ? "" : Model.PropertyLeaseApplication.SecAppGrossIncome.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), new { @class = "form-control", @readonly = "readonly" })
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppGrossIncome, "", new { @class = "text-danger" })
                                                         </div>
                                                         @Html.LabelFor(model => model.PropertyLeaseApplication.SecAppNetIncome, htmlAttributes: new { @class = "control-label col-md-2" })
                                                         <div class="col-md-2">
-                                                            @Html.EditorFor(model => model.PropertyLeaseApplication.SecAppNetIncome, new { htmlAttributes = new { @class = "form-control", @readonly = "readonly" } })
+                                                            @Html.TextBox("PropertyLeaseApplication.SecAppNetIncome", Model.PropertyLeaseApplication.SecAppNetIncome == null ? "" : Model.PropertyLeaseApplication.SecAppNetIncome.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), new { @class = "form-control", @readonly = "readonly" })
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.SecAppNetIncome, "", new { @class = "text-danger" })
                                                         </div>
                                                         @Html.LabelFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, "Total Combined Net Income", htmlAttributes: new { @class = "control-label col-md-2" })
                                                         <div class="col-md-2">
-                                                            @Html.EditorFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, new { htmlAttributes = new { @class = "form-control", @readonly = "readonly" } })
+                                                            @Html.TextBox("PropertyLeaseApplication.TotalCombinedIncome", Model.PropertyLeaseApplication.TotalCombinedIncome == null ? "" : Model.PropertyLeaseApplication.TotalCombinedIncome.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), new { @class = "form-control", @readonly = "readonly" })
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.TotalCombinedIncome, "", new { @class = "text-danger" })
                                                         </div>
                                                     </div>

@@ -24,6 +24,23 @@ namespace C8.eServices.Mvc.Helpers
 {
     public static class MatchingHelper
     {
+        /// <summary>
+        /// D065: a Rand amount for EHC screens and messages, e.g. "R 4 438.82". The server's en-ZA culture writes a
+        /// comma decimal ("R 4 438,82"); EHC screens use a dot everywhere (as the refund screens already do).
+        /// </summary>
+        public static string Rand(decimal amount)
+        {
+            var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-ZA").Clone();
+            culture.NumberFormat.CurrencyDecimalSeparator = ".";
+            culture.NumberFormat.NumberDecimalSeparator = ".";
+            return amount.ToString("C", culture);
+        }
+
+        public static string Rand(double amount)
+        {
+            return Rand((decimal)amount);
+        }
+
         public static string RegistrationSave(eServicesDbContext core, ClerkRegistration cr)
         {
             core.ClerkRegistrations.Add(cr);

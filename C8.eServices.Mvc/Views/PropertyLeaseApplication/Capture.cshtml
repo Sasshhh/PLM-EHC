@@ -2506,6 +2506,31 @@ input[type="checkbox"]:checked + .slider:before {
         $(function () { swal({ title: @Html.Raw(Json.Encode((TempData["BR01Title"] ?? "Application not allowed").ToString())), text: @Html.Raw(Json.Encode(TempData["BR01Message"].ToString())), type: "warning" }); });
     </script>
 }
+@if (TempData["CaptureFormState"] != null)
+{
+    @* D063: refill the form with what the applicant typed before a server-side check sent them back. *@
+    <script type="text/javascript">
+        (function () {
+            var state = @Html.Raw(TempData["CaptureFormState"].ToString());
+            function refill() {
+                $.each(state, function (name, values) {
+                    var $f = $('[name="' + name.replace(/"/g, '\\"') + '"]').not(':file');
+                    if (!$f.length) return;
+                    $f.each(function () {
+                        var el = this, type = (el.type || '').toLowerCase();
+                        if (type === 'radio' || type === 'checkbox') {
+                            var on = $.inArray(el.value, values) >= 0;
+                            if (on && !el.checked) { el.checked = true; $(el).trigger('click').prop('checked', true).trigger('change'); }
+                        } else if (type !== 'hidden') {
+                            if ($(el).val() !== values[0]) { $(el).val(values[0]).trigger('change'); }
+                        }
+                    });
+                });
+            }
+            $(function () { refill(); setTimeout(refill, 1500); });
+        })();
+    </script>
+}
 
 <script src="@Url.Content("~/scripts/jquery.datetimepicker.js")"></script>
 
@@ -4415,9 +4440,18 @@ input[type="checkbox"]:checked + .slider:before {
                 $('#divSecEmployer').find('input[type=text], input[type=number], input:not([type])').val('');
                 $('#IncomeSource2').val('');
                 $('#divSassa2').hide();
+                // D064: an unemployed co-tenant has no income to declare (SDS v0.15: affidavit instead of proof
+                // of income), so the co-tenant income table is hidden, zeroed and no longer required.
+                var inc = $('#divSecApplicantMonthlyIncome');
+                inc.find('input[required]').attr('data-ct-required', '1').removeAttr('required');
+                inc.find('input[type=text], input[type=number], input:not([type])').val('0');
+                inc.hide();
                 GetTolatlIncome();
             } else {
                 $('#divSecEmployer').show();
+                var inc2 = $('#divSecApplicantMonthlyIncome');
+                inc2.find('input[data-ct-required]').attr('required', 'required').removeAttr('data-ct-required');
+                if (hasCoTenant) inc2.show();
             }
             var note = $('#CoTenantDocsNote');
             if (hasCoTenant && (employed || unemployed)) {

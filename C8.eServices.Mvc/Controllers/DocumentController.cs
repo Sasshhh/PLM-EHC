@@ -1645,7 +1645,7 @@ namespace C8.eServices.Mvc.Controllers
             }
             var CustType = _context.Customers.Where(o => o.SystemUserId == SystemUserId).FirstOrDefault();
             System.Globalization.CultureInfo za = new System.Globalization.CultureInfo("en-ZA");
-            ViewBag.DepositAmount = _context.ApplicantUnits.FirstOrDefault(r => r.PropertyLeaseApplicationId == rcsappId).OutstandingDepopsitAmount.ToString("C", za);
+            ViewBag.DepositAmount = MatchingHelper.Rand(_context.ApplicantUnits.FirstOrDefault(r => r.PropertyLeaseApplicationId == rcsappId).OutstandingDepopsitAmount);
             ViewBag.Application = application.Key;
             ViewBag.ReferenceId = referenceId;
             ViewBag.ApplicationId = applicationId;
