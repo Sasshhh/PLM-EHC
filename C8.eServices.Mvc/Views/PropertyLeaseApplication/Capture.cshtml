@@ -334,7 +334,7 @@ input[type="checkbox"]:checked + .slider:before {
 
                                                         @Html.LabelFor(model => model.PropertyLeaseApplication.CompanyType, htmlAttributes: new { @class = "control-label col-md-2" })
                                                         <div class="col-md-2">
-                                                            @Html.DropDownListFor(model => model.PropertyLeaseApplication.CompanyType, (SelectList)ViewBag.CompanyType, "--Select Option--", htmlAttributes: new { @class = "form-control", onchange = "switchDivsPurchaserInfo()", @Name = "PurchaserInformation.CompanyType", @id = "PurchaserInformation_PurchaseType", @required = "required" })
+                                                            @Html.DropDownListFor(model => model.PropertyLeaseApplication.CompanyType, (SelectList)ViewBag.CompanyType, "--Select Option--", htmlAttributes: new { @class = "form-control", onchange = "switchDivsPurchaserInfo()", @Name = "PurchaserInformation.CompanyType", @id = "PurchaserInformation_CompanyType", @required = "required" })
                                                             @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.CompanyType, "", new { @class = "text-danger" })
                                                         </div>
 
@@ -1072,7 +1072,7 @@ input[type="checkbox"]:checked + .slider:before {
                                                         <div class="form-group">
                                                             @Html.LabelFor(model => model.PropertyLeaseApplication.HouseRequired, "House Required", htmlAttributes: new { @class = "control-label col-md-2  require" })
                                                             <div class="col-md-3 ">
-                                                                @Html.DropDownListFor(model => model.PropertyLeaseApplication.HouseRequired, (SelectList)ViewBag.HumanOptions, "--Select Option--", htmlAttributes: new { @class = "form-control", @Name = "PropertyLeaseApplication.HouseRequired", @id = "PurchaserInformation_PurchaseType", @required = "required" })
+                                                                @Html.DropDownListFor(model => model.PropertyLeaseApplication.HouseRequired, (SelectList)ViewBag.HumanOptions, "--Select Option--", htmlAttributes: new { @class = "form-control", @Name = "PropertyLeaseApplication.HouseRequired", @id = "PropertyLeaseApplication_HouseRequired", @required = "required" })
                                                                 @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.HouseRequired, "", new { @class = "text-danger" })
                                                             </div>
 
@@ -2215,7 +2215,7 @@ input[type="checkbox"]:checked + .slider:before {
                                                         <div class="form-group">
                                                             @Html.LabelFor(model => model.PropertyLeaseApplication.BType, htmlAttributes: new { @class = "control-label col-md-2" })
                                                             <div class="col-md-2">
-                                                                @Html.DropDownListFor(model => model.PropertyLeaseApplication.BType, (SelectList)ViewBag.UnitType, "--Select Option--", htmlAttributes: new { @class = "form-control", onchange = "switchDivsPurchaserInfo()", @Name = "PropertyLeaseApplication.BType", @id = "PurchaserInformation_PurchaseType", @required = "required" })
+                                                                @Html.DropDownListFor(model => model.PropertyLeaseApplication.BType, (SelectList)ViewBag.UnitType, "--Select Option--", htmlAttributes: new { @class = "form-control", onchange = "switchDivsPurchaserInfo()", @Name = "PropertyLeaseApplication.BType", @id = "PropertyLeaseApplication_BType", @required = "required" })
                                                                 @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.BType, "", new { @class = "text-danger" })
                                                             </div>
                                                         </div>
@@ -2227,7 +2227,7 @@ input[type="checkbox"]:checked + .slider:before {
                                                             </div>
                                                             @Html.LabelFor(model => model.PropertyLeaseApplication.BUsage, htmlAttributes: new { @class = "control-label col-md-2" })
                                                             <div class="col-md-2">
-                                                                @Html.DropDownListFor(model => model.PropertyLeaseApplication.BUsage, (SelectList)ViewBag.EnvisageUsage, "--Select Option--", htmlAttributes: new { @class = "form-control", onchange = "switchDivsPurchaserInfo()", @Name = "PropertyLeaseApplication.BUsage", @id = "PurchaserInformation_PurchaseType", @required = "required" })
+                                                                @Html.DropDownListFor(model => model.PropertyLeaseApplication.BUsage, (SelectList)ViewBag.EnvisageUsage, "--Select Option--", htmlAttributes: new { @class = "form-control", onchange = "switchDivsPurchaserInfo()", @Name = "PropertyLeaseApplication.BUsage", @id = "PropertyLeaseApplication_BUsage", @required = "required" })
                                                                 @Html.ValidationMessageFor(model => model.PropertyLeaseApplication.BUsage, "", new { @class = "text-danger" })
                                                             </div>
                                                         </div>
