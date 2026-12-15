@@ -1,4 +1,5 @@
 ﻿using System;
+using C8.eServices.Mvc.Filters;
 using System.Collections.Generic;
 using System.Linq;
 using System.Web.Mvc;
@@ -46,6 +47,10 @@ namespace C8.eServices.Mvc.Controllers
     // had changed it to [AllowAnonymous], so a signed-out visitor could open every
     // lease screen - All Leases listed each tenant's name, lease reference and status.
     [Authorize]
+    // EHC isolation: Real Estate (DPRE) staff and applicants must not reach EHC screens by typing the address.
+    // HSD departments stay allowed because the HSD screens reuse these EHC actions.
+    [DepartmentAuthorize(ApplicationEntityKeys.EkurhuleniHousingCompany, ApplicationEntityKeys.HumanSettlmentDevelopment,
+        ApplicationEntityKeys.EHC_HSD, ApplicationEntityKeys.HSD_RED, ApplicationEntityKeys.RED_HSD, ApplicationEntityKeys.AllEntities)]
     public class PropertyLeaseApplicationController : Controller
     {
 
